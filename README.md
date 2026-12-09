@@ -24,7 +24,7 @@
 python -m http.server 8000
 ```
 
-開啟 http://localhost:8000 。加上 `?debug` 會開放 `window.__game` 除錯介面（`start(id)`、`sim(秒)`、`killWave()` 等）。
+開啟 http://localhost:8000 。加上 `?debug` 會開放 `window.__game` 除錯介面（`start(id)`、`sim(秒)`、`killWave()` 等）；這個介面只在 localhost 開放，正式網站加 `?debug` 不會啟用。
 
 ## 測試
 

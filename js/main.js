@@ -1,17 +1,30 @@
 // 進入點:狀態機(title → select → play ⇄ paused → result)、遊戲迴圈、鏡頭。
-import * as THREE from './three.min.js?v=9';
-import { createWorld, terrainHeight, pathX, SUN_DIR } from './world.js?v=9';
-import { Post } from './post.js?v=9';
-import { makePlane, setThrottle } from './models.js?v=9';
-import { FX, Ribbon } from './fx.js?v=9';
-import { Input } from './input.js?v=9';
-import { Sfx } from './audio.js?v=9';
-import { Hud, fmtTime } from './hud.js?v=9';
-import { Player, Enemy, Weapons } from './entities.js?v=9';
-import { AIRCRAFT, WAVES, pickLockTarget, stepLock, scoreRun, LOW_ALT, RADAR_ALT, LOW_BONUS, RESUPPLY, SPAWN_DIST } from './logic.js?v=9';
+import * as THREE from './three.min.js?v=10';
+import { createWorld, terrainHeight, pathX, SUN_DIR } from './world.js?v=10';
+import { Post } from './post.js?v=10';
+import { makePlane, setThrottle } from './models.js?v=10';
+import { FX, Ribbon } from './fx.js?v=10';
+import { Input } from './input.js?v=10';
+import { Sfx } from './audio.js?v=10';
+import { Hud, fmtTime } from './hud.js?v=10';
+import { Player, Enemy, Weapons } from './entities.js?v=10';
+import { AIRCRAFT, WAVES, pickLockTarget, stepLock, scoreRun, LOW_ALT, RADAR_ALT, LOW_BONUS, RESUPPLY, SPAWN_DIST } from './logic.js?v=10';
 
 const $ = (id) => document.getElementById(id);
-const DEBUG = new URLSearchParams(location.search).has('debug');
+// 除錯介面只在本機開發時開放;正式網站加 ?debug 也不會啟用(避免外人開無敵、看內部狀態)
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+const DEBUG = LOCAL_HOSTS.has(location.hostname) && new URLSearchParams(location.search).has('debug');
+
+// 防點擊劫持:GitHub Pages 不能設 frame-ancestors 標頭,改在這裡偵測是否被別的網站用 iframe 嵌入。
+// 被嵌入時先試著跳出成整頁;跳不出去(沙盒 iframe)就不顯示遊戲,只留一個開新分頁的連結。
+if (window.top !== window.self && !LOCAL_HOSTS.has(location.hostname)) {
+  try { window.top.location.replace(window.self.location.href); } catch { /* 跨網域沙盒,改用下面的遮罩 */ }
+  const cover = document.createElement('a');
+  cover.href = window.self.location.href; cover.target = '_blank'; cover.rel = 'noopener noreferrer';
+  cover.className = 'framed'; cover.textContent = '請在新分頁開啟遊戲';
+  document.body.replaceChildren(cover);
+  throw new Error('framed');
+}
 const TOUCH = matchMedia('(pointer: coarse)').matches;
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const STORE = 'aircombat.settings';
@@ -56,7 +69,17 @@ const weapons = new Weapons(scene, fx, sfx);
 
 // ---------- 設定 ----------
 const settings = { invert: false, sound: true, plane: 'f16v' };
-try { Object.assign(settings, JSON.parse(localStorage.getItem(STORE) || '{}')); } catch { /* 忽略 */ }
+const validPlane = (id) => typeof id === 'string' && Object.prototype.hasOwnProperty.call(AIRCRAFT, id);
+// 存檔可能被竄改或來自舊版:只取認得的欄位、型別要對,其餘一律丟掉(也擋掉 __proto__ 之類的鍵)
+try {
+  const raw = localStorage.getItem(STORE);
+  const saved = raw && raw.length < 1000 ? JSON.parse(raw) : null;
+  if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+    if (typeof saved.invert === 'boolean') settings.invert = saved.invert;
+    if (typeof saved.sound === 'boolean') settings.sound = saved.sound;
+    if (validPlane(saved.plane)) settings.plane = saved.plane;
+  }
+} catch { /* 存檔壞掉就用預設值 */ }
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(settings)); } catch { /* 忽略 */ } };
 input.invert = settings.invert;
 sfx.setOn(settings.sound);
@@ -113,23 +136,25 @@ function updateShowcase(dt) {
 // ---------- 選機卡片 ----------
 function renderCards() {
   const wrap = $('cards');
-  wrap.innerHTML = '';
+  wrap.replaceChildren();
   for (const a of Object.values(AIRCRAFT)) {
     const b = document.createElement('button');
     b.className = 'card'; b.setAttribute('role', 'radio'); b.dataset.id = a.id;
     b.setAttribute('aria-checked', String(a.id === settings.plane));
-    const pips = (n) => `<span class="pips">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>`;
-    b.innerHTML = `<h3>${a.name}</h3><p>${a.short}</p>
-      <div class="stat"><span>速度</span>${pips(a.bars.speed)}</div>
-      <div class="stat"><span>轉向</span>${pips(a.bars.turn)}</div>
-      <div class="stat"><span>裝甲</span>${pips(a.bars.hp)}</div>
-      <div class="stat"><span>飛彈</span><span>${a.missiles} 枚</span></div>`;
+    // 用 DOM API 建元素、textContent 放文字,不用 innerHTML 拼字串(資料來源以後改了也不會變成 XSS)
+    const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+    const pips = (n) => { const s = el('span', 'pips'); for (let i = 1; i <= 5; i++) s.append(el('i', i <= n ? 'on' : '')); return s; };
+    const stat = (label, value) => { const d = el('div', 'stat'); d.append(el('span', '', label), value); return d; };
+    b.append(el('h3', '', a.name), el('p', '', a.short),
+      stat('速度', pips(a.bars.speed)), stat('轉向', pips(a.bars.turn)), stat('裝甲', pips(a.bars.hp)),
+      stat('飛彈', el('span', '', `${a.missiles} 枚`)));
     b.addEventListener('click', () => pickPlane(a.id));
     wrap.appendChild(b);
   }
 }
 
 function pickPlane(id) {
+  if (!validPlane(id)) return;
   settings.plane = id; save();
   for (const c of document.querySelectorAll('.card')) c.setAttribute('aria-checked', String(c.dataset.id === id));
   setShowcase(id);
@@ -153,6 +178,7 @@ function clearBattle() {
 }
 
 function startGame(id = settings.plane) {
+  if (!validPlane(id)) id = 'f16v';
   clearBattle();
   if (G.show) { scene.remove(G.show); G.show = null; }
   const p = new Player(scene, id);

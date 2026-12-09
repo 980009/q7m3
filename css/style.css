@@ -232,3 +232,6 @@ html, body, #loading { background: #140a12; }
 .stats div { border-radius: 2px; }
 @media (max-height: 420px) { .callsign { margin-bottom: var(--sp-1); font-size: 10px; } }
 @media (prefers-reduced-motion: reduce) { .card { transition: none; } }
+
+/* 被別的網站嵌入時顯示的遮罩 */
+.framed { position: fixed; inset: 0; display: grid; place-items: center; background: #0a1520; color: #ffb35c; font-size: 20px; text-decoration: underline; }

@@ -1,6 +1,6 @@
 // 程式拼出的戰機。機頭朝 +z,上方 +y,左翼在 +x(從機尾往前看時,畫面右側是 -x)。
 // 平滑機身 + 蒙皮線貼圖 + 倒角機翼 + 座艙框 + 進氣口 + 噴嘴 + 掛載飛彈 + 航行燈 + 尾翼機號。
-import * as THREE from './three.min.js?v=9';
+import * as THREE from './three.min.js?v=10';
 
 const DS = THREE.DoubleSide;
 // 物理材質:搭配天空環境貼圖,機身是半金屬的消光漆面,座艙罩是鍍金反光玻璃。

@@ -1,6 +1,6 @@
 // 後製:場景先畫進 HDR 緩衝,再做泛光、太陽光束,最後色調映射、調色、暗角、輕微色差與底片顆粒。
 // 只用 three 核心(不需要 EffectComposer)。效能不足時由 main.js 逐級關閉:光束 → 泛光 → 降解析度 → 不做後製。
-import * as THREE from './three.min.js?v=9';
+import * as THREE from './three.min.js?v=10';
 
 const VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
