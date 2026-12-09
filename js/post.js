@@ -11,7 +11,9 @@ void main(){
          + texture2D(tSrc, vUv + texel * vec2(-1.0, 1.0)).rgb + texture2D(tSrc, vUv + texel * vec2(1.0, 1.0)).rgb;
   c *= 0.25;
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  gl_FragColor = vec4(c * smoothstep(thresh, thresh * 1.8, l), 1.0);
+  c *= smoothstep(thresh, thresh * 1.8, l);
+  c *= min(1.0, 4.0 / max(l, 1e-4));            // 壓住極亮的單點(反光),避免泛光出現方塊殘影
+  gl_FragColor = vec4(c, 1.0);
 }`;
 
 const BLUR = `
@@ -124,10 +126,13 @@ export class Post {
         rays = this.c.texture;
       }
       if (o.bloom) {
-        this.mBlur.uniforms.tSrc.value = this.a.texture; this.mBlur.uniforms.dir.value.set(1.6 / this.qw, 0);
-        this.pass(this.mBlur, this.b);
-        this.mBlur.uniforms.tSrc.value = this.b.texture; this.mBlur.uniforms.dir.value.set(0, 1.6 / this.qh);
-        this.pass(this.mBlur, this.a);
+        // 兩輪小步長的橫直模糊:擴散得夠開又不會把亮點複製成一格一格
+        for (const k of [1, 2]) {
+          this.mBlur.uniforms.tSrc.value = this.a.texture; this.mBlur.uniforms.dir.value.set(k / this.qw, 0);
+          this.pass(this.mBlur, this.b);
+          this.mBlur.uniforms.tSrc.value = this.b.texture; this.mBlur.uniforms.dir.value.set(0, k / this.qh);
+          this.pass(this.mBlur, this.a);
+        }
         bloom = this.a.texture;
       }
     }
