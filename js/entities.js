@@ -1,8 +1,8 @@
 // 玩家、敵機 AI、機砲與飛彈。
-import * as THREE from './three.min.js';
-import { makePlane, setThrottle, makeMissile } from './models.js';
-import { terrainHeight } from './world.js';
-import { AIRCRAFT } from './logic.js';
+import * as THREE from './three.min.js?v=5';
+import { makePlane, setThrottle, makeMissile } from './models.js?v=5';
+import { terrainHeight } from './world.js?v=5';
+import { AIRCRAFT } from './logic.js?v=5';
 
 const V = THREE.Vector3;
 const Z = new V(0, 0, 1);

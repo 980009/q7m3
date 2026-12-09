@@ -1,5 +1,5 @@
 // 天空、海、島嶼地形、雲。地形高度函式也供碰撞使用。
-import * as THREE from './three.min.js';
+import * as THREE from './three.min.js?v=5';
 
 const HORIZON = new THREE.Color(0xb9d3e6);
 const ZENITH = new THREE.Color(0x2f6fae);

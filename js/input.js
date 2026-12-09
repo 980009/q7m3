@@ -1,6 +1,6 @@
 // 觸控浮動搖桿、按鈕、傾斜感測器、鍵盤。輸出 x(右正)、y(上正)、gun、boost、missile(單次)。
-import { joystick } from './logic.js';
-import { TiltControl } from './tilt.js';
+import { joystick } from './logic.js?v=5';
+import { TiltControl } from './tilt.js?v=5';
 
 export class Input {
   constructor(layer) {

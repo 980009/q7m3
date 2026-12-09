@@ -1,13 +1,13 @@
 // 進入點:狀態機(title → select → play ⇄ paused → result)、遊戲迴圈、鏡頭。
-import * as THREE from './three.min.js';
-import { createWorld } from './world.js';
-import { makePlane, setThrottle } from './models.js';
-import { FX, Ribbon } from './fx.js';
-import { Input } from './input.js';
-import { Sfx } from './audio.js';
-import { Hud, fmtTime } from './hud.js';
-import { Player, Enemy, Weapons } from './entities.js';
-import { AIRCRAFT, WAVES, pickLockTarget, stepLock, scoreRun } from './logic.js';
+import * as THREE from './three.min.js?v=5';
+import { createWorld } from './world.js?v=5';
+import { makePlane, setThrottle } from './models.js?v=5';
+import { FX, Ribbon } from './fx.js?v=5';
+import { Input } from './input.js?v=5';
+import { Sfx } from './audio.js?v=5';
+import { Hud, fmtTime } from './hud.js?v=5';
+import { Player, Enemy, Weapons } from './entities.js?v=5';
+import { AIRCRAFT, WAVES, pickLockTarget, stepLock, scoreRun } from './logic.js?v=5';
 
 const $ = (id) => document.getElementById(id);
 const DEBUG = new URLSearchParams(location.search).has('debug');
