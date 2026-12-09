@@ -172,25 +172,6 @@ function makeClouds() {
   return mesh;
 }
 
-// 谷底薄霧:幾片半透明的扁平團塊,貼在河谷上方。
-function makeMist() {
-  const geo = new THREE.IcosahedronGeometry(1, 1);
-  const mat = new THREE.MeshBasicMaterial({ color: 0xf2c7a8, transparent: true, opacity: 0.07, depthWrite: false });
-  const COUNT = 46;
-  const mesh = new THREE.InstancedMesh(geo, mat, COUNT);
-  const m = new THREE.Matrix4(); const q = new THREE.Quaternion(); const s = new THREE.Vector3(); const p = new THREE.Vector3();
-  let seed = 23;
-  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  for (let i = 0; i < COUNT; i++) {
-    const z = (rnd() - 0.5) * 20000;
-    p.set(pathX(z) + (rnd() - 0.5) * 500, 120 + rnd() * 60, z);
-    s.set(380 + rnd() * 300, 28, 520 + rnd() * 400);
-    m.compose(p, q, s);
-    mesh.setMatrixAt(i, m);
-  }
-  mesh.renderOrder = 2;
-  return mesh;
-}
 
 export function createWorld(scene) {
   scene.fog = new THREE.Fog(FOG.getHex(), 2600, 10500);
@@ -208,7 +189,6 @@ export function createWorld(scene) {
   scene.add(makeRiver());
   scene.add(makeTrees());
   scene.add(makeClouds());
-  scene.add(makeMist());
 
   return {
     update(camera) { sky.position.copy(camera.position); },

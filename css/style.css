@@ -111,6 +111,14 @@ canvas { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block
   .title-wrap .btn { min-height: 44px; }
 }
 
+/* ---------- 調色與電影黑邊 ---------- */
+.grade { position: fixed; inset: 0; z-index: 4; pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(24, 10, 26, 0.5) 100%), linear-gradient(180deg, rgba(255, 140, 60, 0.07), rgba(40, 20, 70, 0.12)); }
+.grade::before, .grade::after { content: ''; position: absolute; left: 0; right: 0; height: 0; background: #07050a; transition: height 0.6s ease; }
+.grade::before { top: 0; } .grade::after { bottom: 0; }
+.grade.bars::before, .grade.bars::after { height: 9vh; }
+@media (prefers-reduced-motion: reduce) { .grade::before, .grade::after { transition: none; } }
+
 /* ---------- HUD ---------- */
 #hud { position: fixed; inset: 0; z-index: 5; pointer-events: none; color: var(--hud); }
 #hud button { pointer-events: auto; }

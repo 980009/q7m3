@@ -83,6 +83,38 @@ export class Hud {
     g.restore();
   }
 
+  // 速度線:低空或加力時從畫面中心往外拉的細線。sun:太陽光暈(螢幕座標,被山擋住時 on=false)。
+  speedFx(dt, k, sun) {
+    const g = this.g; const W = this.w; const H = this.h;
+    if (!this.streaks) this.streaks = [];
+    const st = this.streaks;
+    if (k > 0.05 && st.length < 40 * k) {
+      for (let i = 0; i < 3; i++) st.push({ a: Math.random() * Math.PI * 2, r: 0.25 + Math.random() * 0.3, v: 1.2 + Math.random() * 1.4, l: 0.06 + Math.random() * 0.1 });
+    }
+    const R = Math.hypot(W, H) / 2;
+    g.lineWidth = 1.4; g.lineCap = 'round';
+    for (let i = st.length - 1; i >= 0; i--) {
+      const s = st[i];
+      s.r += s.v * dt;
+      if (s.r > 1.05) { st.splice(i, 1); continue; }
+      const c = Math.cos(s.a); const n = Math.sin(s.a);
+      g.strokeStyle = `rgba(255,236,214,${(0.32 * k * Math.min(1, (s.r - 0.25) * 4)).toFixed(3)})`;
+      g.beginPath(); g.moveTo(W / 2 + c * s.r * R, H / 2 + n * s.r * R); g.lineTo(W / 2 + c * (s.r + s.l) * R, H / 2 + n * (s.r + s.l) * R); g.stroke();
+    }
+    if (sun && sun.on) {
+      const big = Math.max(W, H);
+      const grd = g.createRadialGradient(sun.x, sun.y, 0, sun.x, sun.y, big * 0.35);
+      grd.addColorStop(0, 'rgba(255,220,160,0.45)'); grd.addColorStop(0.25, 'rgba(255,170,90,0.14)'); grd.addColorStop(1, 'rgba(255,150,80,0)');
+      g.fillStyle = grd; g.fillRect(0, 0, W, H);
+      // 鏡頭光斑:沿太陽到畫面中心的連線排列
+      const dx = W / 2 - sun.x; const dy = H / 2 - sun.y;
+      for (const [t, r, a] of [[0.55, 0.03, 0.18], [0.9, 0.055, 0.1], [1.35, 0.02, 0.2], [1.7, 0.08, 0.07]]) {
+        g.fillStyle = `rgba(255,${190 + 40 * t | 0},150,${a})`;
+        g.beginPath(); g.arc(sun.x + dx * t, sun.y + dy * t, big * r, 0, Math.PI * 2); g.fill();
+      }
+    }
+  }
+
   draw(ctx) {
     const { player, enemies, cam, lock, lockTarget, incoming, state } = ctx;
     const g = this.g; const W = this.w; const H = this.h;
@@ -99,6 +131,7 @@ export class Hud {
       grd.addColorStop(0, 'rgba(255,40,30,0)'); grd.addColorStop(1, `rgba(255,40,30,${a})`);
       g.fillStyle = grd; g.fillRect(0, 0, W, H);
     }
+    if (ctx.dt) this.speedFx(ctx.dt, ctx.speedK || 0, ctx.sun);
     if (!player.alive || state !== 'play') return;
 
     // 機砲準星

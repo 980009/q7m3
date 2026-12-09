@@ -1,6 +1,6 @@
 // 進入點:狀態機(title → select → play ⇄ paused → result)、遊戲迴圈、鏡頭。
 import * as THREE from './three.min.js?v=7';
-import { createWorld, terrainHeight, pathX } from './world.js?v=7';
+import { createWorld, terrainHeight, pathX, SUN_DIR } from './world.js?v=7';
 import { makePlane, setThrottle } from './models.js?v=7';
 import { FX, Ribbon } from './fx.js?v=7';
 import { Input } from './input.js?v=7';
@@ -134,6 +134,7 @@ function clearBattle() {
   for (const r of G.ribbons) r.dispose(scene);
   G.player = null; G.enemies = []; G.ribbons = []; G.timers = [];
   weapons.clear(); fx.clear(); hud.hideAll();
+  $('grade').classList.remove('bars');
 }
 
 function startGame(id = settings.plane) {
@@ -183,6 +184,8 @@ function nextWave() {
   const boss = w.enemies.some((e) => e.type === 'su35');
   hud.banner(`${w.label}${boss ? '' : ` · 敵機 ${w.enemies.length} 架`}`, 2.5);
   if (boss) { hud.showBoss(8); sfx.warning(); }
+  $('grade').classList.add('bars');
+  after(2.4, () => $('grade').classList.remove('bars'));
 }
 
 const events = {
@@ -338,7 +341,24 @@ function updatePlay(dt) {
 
   hud.status(p, WAVES[Math.max(0, G.wave)].label, G.kills, G.time);
   updateChaseCam(dt);
-  hud.draw({ player: p, enemies: G.enemies, cam: camera, lock: G.lock, lockTarget: G.lockTarget, incoming, state: G.state });
+  // 速度感:離地越近、加力時越強;貼地時機身輕微抖動
+  const agl = p.pos.y - terrainHeight(p.pos.x, p.pos.z);
+  const speedK = p.alive ? Math.min(1, Math.max(0, (420 - agl) / 320) * 0.8 + (p.boosting ? 0.45 : 0)) : 0;
+  if (p.alive && agl < 160) fx.shake = Math.max(fx.shake, 0.12 * (1 - agl / 160) + 0.05);
+  hud.draw({ player: p, enemies: G.enemies, cam: camera, lock: G.lock, lockTarget: G.lockTarget, incoming, state: G.state, dt, speedK, sun: sunOnScreen() });
+}
+
+// 太陽在畫面上的位置;被山擋住或在背後時不畫光暈
+function sunOnScreen() {
+  const sp = tmp.copy(camera.position).addScaledVector(SUN_DIR, 6000);
+  const camDir = tmp2.set(0, 0, -1).applyQuaternion(camera.quaternion);
+  if (camDir.dot(SUN_DIR) < 0.2) return null;
+  for (const t of [0.08, 0.2, 0.4, 0.7]) {
+    const x = camera.position.x + SUN_DIR.x * 6000 * t; const z = camera.position.z + SUN_DIR.z * 6000 * t;
+    if (camera.position.y + SUN_DIR.y * 6000 * t < terrainHeight(x, z)) return null;
+  }
+  sp.project(camera);
+  return { x: (sp.x + 1) / 2 * innerWidth, y: (1 - sp.y) / 2 * innerHeight, on: true };
 }
 
 function updateChaseCam(dt) {
