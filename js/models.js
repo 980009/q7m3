@@ -1,6 +1,6 @@
 // 程式拼出的戰機。機頭朝 +z,上方 +y,左翼在 +x(從機尾往前看時,畫面右側是 -x)。
 // 平滑機身 + 蒙皮線貼圖 + 倒角機翼 + 座艙框 + 進氣口 + 噴嘴 + 掛載飛彈 + 航行燈 + 尾翼機號。
-import * as THREE from './three.min.js?v=8';
+import * as THREE from './three.min.js?v=9';
 
 const DS = THREE.DoubleSide;
 const phong = (color, extra = {}) => new THREE.MeshPhongMaterial({ color, shininess: 45, specular: 0x4a4f55, ...extra });

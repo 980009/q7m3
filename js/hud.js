@@ -1,5 +1,5 @@
 // 戰機 HUD:準星、目標框、鎖定、畫面外箭頭、雷達、速度高度。用 2D canvas 疊在 3D 上。
-import * as THREE from './three.min.js?v=8';
+import * as THREE from './three.min.js?v=9';
 
 const GREEN = '#9dffb4';
 const RED = '#ff5a4f';
@@ -83,8 +83,8 @@ export class Hud {
     g.restore();
   }
 
-  // 速度線:低空或加力時從畫面中心往外拉的細線。sun:太陽光暈(螢幕座標,被山擋住時 on=false)。
-  speedFx(dt, k, sun) {
+  // 速度線:低空或加力時從畫面中心往外拉的細線。
+  speedFx(dt, k) {
     const g = this.g; const W = this.w; const H = this.h;
     if (!this.streaks) this.streaks = [];
     const st = this.streaks;
@@ -100,18 +100,6 @@ export class Hud {
       const c = Math.cos(s.a); const n = Math.sin(s.a);
       g.strokeStyle = `rgba(255,236,214,${(0.32 * k * Math.min(1, (s.r - 0.25) * 4)).toFixed(3)})`;
       g.beginPath(); g.moveTo(W / 2 + c * s.r * R, H / 2 + n * s.r * R); g.lineTo(W / 2 + c * (s.r + s.l) * R, H / 2 + n * (s.r + s.l) * R); g.stroke();
-    }
-    if (sun && sun.on) {
-      const big = Math.max(W, H);
-      const grd = g.createRadialGradient(sun.x, sun.y, 0, sun.x, sun.y, big * 0.35);
-      grd.addColorStop(0, 'rgba(255,220,160,0.45)'); grd.addColorStop(0.25, 'rgba(255,170,90,0.14)'); grd.addColorStop(1, 'rgba(255,150,80,0)');
-      g.fillStyle = grd; g.fillRect(0, 0, W, H);
-      // 鏡頭光斑:沿太陽到畫面中心的連線排列
-      const dx = W / 2 - sun.x; const dy = H / 2 - sun.y;
-      for (const [t, r, a] of [[0.55, 0.03, 0.18], [0.9, 0.055, 0.1], [1.35, 0.02, 0.2], [1.7, 0.08, 0.07]]) {
-        g.fillStyle = `rgba(255,${190 + 40 * t | 0},150,${a})`;
-        g.beginPath(); g.arc(sun.x + dx * t, sun.y + dy * t, big * r, 0, Math.PI * 2); g.fill();
-      }
     }
   }
 
@@ -131,7 +119,7 @@ export class Hud {
       grd.addColorStop(0, 'rgba(255,40,30,0)'); grd.addColorStop(1, `rgba(255,40,30,${a})`);
       g.fillStyle = grd; g.fillRect(0, 0, W, H);
     }
-    if (ctx.dt) this.speedFx(ctx.dt, ctx.speedK || 0, ctx.sun);
+    if (ctx.dt) this.speedFx(ctx.dt, ctx.speedK || 0);
     if (!player.alive || state !== 'play') return;
 
     // 機砲準星

@@ -1,6 +1,6 @@
 // 黃昏的中央山脈峽谷:蜿蜒河谷、兩側山壁、夕陽天空、暖色霧、林木、雲。
 // terrainHeight 同時供碰撞、生成位置與 AI 閃避使用。
-import * as THREE from './three.min.js?v=8';
+import * as THREE from './three.min.js?v=9';
 
 // 太陽在左前方低空(玩家開局朝 +z 飛);不放正前方,敵機才不會整場逆光成黑影。
 export const SUN_DIR = new THREE.Vector3(-0.75, 0.16, 0.64).normalize();
@@ -64,8 +64,10 @@ function makeSky() {
         vec3 horizon = mix(mix(hor, dusk, 0.55 * (1.0 - s)), glow, pow(s, 6.0) * 0.8);
         vec3 c = mix(horizon, zen, pow(h * 1.6, 0.55) * (1.0 - 0.35 * pow(s, 3.0)));
         if (vP.y < 0.0) c = hor;
-        c += glow * pow(s, 60.0) * 0.6 + vec3(1.0, 0.92, 0.75) * smoothstep(0.9993, 0.9997, s) * 1.4;
+        c += glow * pow(s, 60.0) * 1.2 + vec3(1.0, 0.85, 0.6) * smoothstep(0.9992, 0.9997, s) * 14.0;
         gl_FragColor = vec4(c, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`,
   });
   const sky = new THREE.Mesh(geo, mat);

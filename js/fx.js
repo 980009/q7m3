@@ -1,12 +1,12 @@
 // 粒子(煙、火、曳光彈)與機翼尾跡。全部預先配置,遊戲中不新增物件。
-import * as THREE from './three.min.js?v=8';
+import * as THREE from './three.min.js?v=9';
 
 const PVS = `
 attribute float psize; attribute float palpha; attribute vec3 pcolor;
 varying float vA; varying vec3 vC;
-uniform float scale;
+uniform float scale; uniform float boost;
 void main() {
-  vA = palpha; vC = pcolor;
+  vA = palpha; vC = pow(pcolor, vec3(2.2)) * boost;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_PointSize = min(psize * scale / max(1.0, -mv.z), 400.0);
   gl_Position = projectionMatrix * mv;
@@ -18,6 +18,8 @@ void main() {
   float d = length(c);
   if (d > 0.5) discard;
   gl_FragColor = vec4(vC, vA * smoothstep(0.5, 0.15, d));
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }`;
 
 export class Particles {
@@ -41,7 +43,7 @@ export class Particles {
     g.setAttribute('pcolor', new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e9);
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { scale: { value: 500 } }, vertexShader: PVS, fragmentShader: PFS,
+      uniforms: { scale: { value: 500 }, boost: { value: additive ? 2.6 : 1 } }, vertexShader: PVS, fragmentShader: PFS,
       transparent: true, depthWrite: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
     });
@@ -98,7 +100,10 @@ attribute float ra; varying float vA;
 void main() { vA = ra; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const RFS = `
 uniform vec3 color; uniform float opacity; varying float vA;
-void main() { gl_FragColor = vec4(color, vA * opacity); }`;
+void main() { gl_FragColor = vec4(color, vA * opacity);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
 
 export class Ribbon {
   constructor(scene, n = 36, width = 0.7, color = 0xffffff) {

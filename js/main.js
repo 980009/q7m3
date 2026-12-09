@@ -1,13 +1,14 @@
 // 進入點:狀態機(title → select → play ⇄ paused → result)、遊戲迴圈、鏡頭。
-import * as THREE from './three.min.js?v=8';
-import { createWorld, terrainHeight, pathX, SUN_DIR } from './world.js?v=8';
-import { makePlane, setThrottle } from './models.js?v=8';
-import { FX, Ribbon } from './fx.js?v=8';
-import { Input } from './input.js?v=8';
-import { Sfx } from './audio.js?v=8';
-import { Hud, fmtTime } from './hud.js?v=8';
-import { Player, Enemy, Weapons } from './entities.js?v=8';
-import { AIRCRAFT, WAVES, pickLockTarget, stepLock, scoreRun, LOW_ALT, RADAR_ALT, LOW_BONUS, RESUPPLY, SPAWN_DIST } from './logic.js?v=8';
+import * as THREE from './three.min.js?v=9';
+import { createWorld, terrainHeight, pathX, SUN_DIR } from './world.js?v=9';
+import { Post } from './post.js?v=9';
+import { makePlane, setThrottle } from './models.js?v=9';
+import { FX, Ribbon } from './fx.js?v=9';
+import { Input } from './input.js?v=9';
+import { Sfx } from './audio.js?v=9';
+import { Hud, fmtTime } from './hud.js?v=9';
+import { Player, Enemy, Weapons } from './entities.js?v=9';
+import { AIRCRAFT, WAVES, pickLockTarget, stepLock, scoreRun, LOW_ALT, RADAR_ALT, LOW_BONUS, RESUPPLY, SPAWN_DIST } from './logic.js?v=9';
 
 const $ = (id) => document.getElementById(id);
 const DEBUG = new URLSearchParams(location.search).has('debug');
@@ -32,6 +33,17 @@ try {
 }
 let pixelRatio = Math.min(window.devicePixelRatio || 1, TOUCH ? 1.5 : 2);
 renderer.setPixelRatio(pixelRatio);
+// 沒有後製時(最低畫質)直接用 ACES 色調映射,畫面色調接近
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.25;
+const post = new Post(renderer);
+// 畫質等級:0 全開;1 關光束;2 關泛光;3 後製降到 0.75 倍解析度;4 不做後製
+let tier = 0;
+function applyTier(t) {
+  tier = Math.max(0, Math.min(4, t));
+  post.opts.rays = tier < 1; post.opts.bloom = tier < 2; post.opts.scale = tier >= 3 ? 0.75 : 1;
+  resize();
+}
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(70, 1, 1, 20000);
@@ -348,21 +360,9 @@ function updatePlay(dt) {
   const agl = p.pos.y - terrainHeight(p.pos.x, p.pos.z);
   const speedK = p.alive ? Math.min(1, Math.max(0, (420 - agl) / 320) * 0.8 + (p.boosting ? 0.45 : 0)) : 0;
   if (p.alive && agl < 160) fx.shake = Math.max(fx.shake, 0.12 * (1 - agl / 160) + 0.05);
-  hud.draw({ player: p, enemies: G.enemies, cam: camera, lock: G.lock, lockTarget: G.lockTarget, incoming, state: G.state, dt, speedK, sun: sunOnScreen() });
+  hud.draw({ player: p, enemies: G.enemies, cam: camera, lock: G.lock, lockTarget: G.lockTarget, incoming, state: G.state, dt, speedK });
 }
 
-// 太陽在畫面上的位置;被山擋住或在背後時不畫光暈
-function sunOnScreen() {
-  const sp = tmp.copy(camera.position).addScaledVector(SUN_DIR, 6000);
-  const camDir = tmp2.set(0, 0, -1).applyQuaternion(camera.quaternion);
-  if (camDir.dot(SUN_DIR) < 0.2) return null;
-  for (const t of [0.08, 0.2, 0.4, 0.7]) {
-    const x = camera.position.x + SUN_DIR.x * 6000 * t; const z = camera.position.z + SUN_DIR.z * 6000 * t;
-    if (camera.position.y + SUN_DIR.y * 6000 * t < terrainHeight(x, z)) return null;
-  }
-  sp.project(camera);
-  return { x: (sp.x + 1) / 2 * innerWidth, y: (1 - sp.y) / 2 * innerHeight, on: true };
-}
 
 function updateChaseCam(dt) {
   const p = G.player;
@@ -393,10 +393,12 @@ function perfCheck(dt) {
   if (pf.t < 3) return;
   const fps = pf.frames / pf.t;
   pf.t = 0; pf.frames = 0; pf.checked++;
-  if (fps < 40 && pixelRatio > 0.75) {
-    pixelRatio = Math.max(0.75, pixelRatio - 0.5);
-    renderer.setPixelRatio(pixelRatio);
-    resize();
+  // 太慢就逐級降畫質,每 3 秒檢查一次,最多降到不做後製、再降解析度
+  if (fps < 40) {
+    pf.checked = Math.min(pf.checked, 1);
+    if (tier < 4) applyTier(tier + 1);
+    else if (pixelRatio > 0.75) { pixelRatio = Math.max(0.75, pixelRatio - 0.5); renderer.setPixelRatio(pixelRatio); resize(); }
+    else pf.checked = 2;
   }
 }
 
@@ -410,8 +412,22 @@ function frame(now) {
   fpsAcc += dt; fpsN++;
   if (fpsAcc > 1) { G.fps = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; }
   tick(dt);
+  renderScene();
+}
+
+function renderScene() {
   world.update(camera);
-  renderer.render(scene, camera);
+  if (tier < 4) post.render(scene, camera, sunUV(), G.time);
+  else { renderer.setRenderTarget(null); renderer.render(scene, camera); }
+}
+
+// 太陽在畫面上的 uv;在鏡頭後方時回傳 null(不畫光束)
+const sunTmp = new THREE.Vector3();
+function sunUV() {
+  const camDir = tmp2.set(0, 0, -1).applyQuaternion(camera.quaternion);
+  if (camDir.dot(SUN_DIR) < 0.05) return null;
+  sunTmp.copy(camera.position).addScaledVector(SUN_DIR, 6000).project(camera);
+  return { x: (sunTmp.x + 1) / 2, y: (sunTmp.y + 1) / 2 };
 }
 
 function tick(dt) {
@@ -426,12 +442,14 @@ function tick(dt) {
   else if (G.state === 'play') { updatePlay(dt); perfCheck(dt); }
 
   if (G.state !== 'paused') { fx.update(dt); hud.tick(dt); }
-  fx.setScale(renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)));
+  const ph = tier < 4 ? post.h : renderer.domElement.height;
+  fx.setScale(ph / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)));
 }
 
 function resize() {
   const w = window.innerWidth; const h = window.innerHeight;
   renderer.setSize(w, h, false);
+  post.setSize(w, h, pixelRatio);
   camera.aspect = w / h;
   camera.fov = w < h ? 82 : 68;
   camera.updateProjectionMatrix();
@@ -487,7 +505,9 @@ requestAnimationFrame(frame);
 if (DEBUG) {
   window.__game = {
     G, camera, renderer, settings, input, scene,
-    render() { world.update(camera); renderer.render(scene, camera); },
+    render() { renderScene(); },
+    setTier(t) { applyTier(t); },
+    get tier() { return tier; },
     start(id = 'f16v') { sfx.unlock(); startGame(id); },
     killWave() { for (const e of [...G.enemies]) { e.hp = 1; events.enemyHit(e, 99); } },
     setInvincible(v = true) { if (G.player) G.player.invincible = v; },
