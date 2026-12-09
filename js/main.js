@@ -173,7 +173,7 @@ function startGame(id = settings.plane) {
   hud.banner('起飛!準備接敵', 2);
   after(2.2, () => nextWave());
   if (innerHeight > innerWidth && !G.rotHinted) { G.rotHinted = true; toast('橫放手機視野更大', 3); }
-  G.perf = { t: 0, frames: 0, checked: 0 };
+  G.perf = { t: -2, frames: 0, checked: 0 };   // 前 2 秒 shader 編譯會卡,不計入
 }
 
 function nextWave() {
@@ -389,7 +389,7 @@ function updateChaseCam(dt) {
 function perfCheck(dt) {
   const pf = G.perf;
   if (!pf || pf.checked >= 2) return;
-  pf.t += dt; pf.frames++;
+  pf.t += dt; if (pf.t < 0) return; pf.frames++;
   if (pf.t < 3) return;
   const fps = pf.frames / pf.t;
   pf.t = 0; pf.frames = 0; pf.checked++;
