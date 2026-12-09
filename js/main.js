@@ -1,13 +1,13 @@
 // 進入點:狀態機(title → select → play ⇄ paused → result)、遊戲迴圈、鏡頭。
-import * as THREE from './three.min.js?v=6';
-import { createWorld } from './world.js?v=6';
-import { makePlane, setThrottle } from './models.js?v=6';
-import { FX, Ribbon } from './fx.js?v=6';
-import { Input } from './input.js?v=6';
-import { Sfx } from './audio.js?v=6';
-import { Hud, fmtTime } from './hud.js?v=6';
-import { Player, Enemy, Weapons } from './entities.js?v=6';
-import { AIRCRAFT, WAVES, pickLockTarget, stepLock, scoreRun } from './logic.js?v=6';
+import * as THREE from './three.min.js?v=7';
+import { createWorld, terrainHeight, pathX } from './world.js?v=7';
+import { makePlane, setThrottle } from './models.js?v=7';
+import { FX, Ribbon } from './fx.js?v=7';
+import { Input } from './input.js?v=7';
+import { Sfx } from './audio.js?v=7';
+import { Hud, fmtTime } from './hud.js?v=7';
+import { Player, Enemy, Weapons } from './entities.js?v=7';
+import { AIRCRAFT, WAVES, pickLockTarget, stepLock, scoreRun } from './logic.js?v=7';
 
 const $ = (id) => document.getElementById(id);
 const DEBUG = new URLSearchParams(location.search).has('debug');
@@ -71,15 +71,19 @@ function setScreen(id) {
 function setShowcase(kind) {
   if (G.show) scene.remove(G.show);
   G.show = makePlane(kind);
-  G.show.position.set(0, 1100, 0);
+  G.show.position.set(pathX(-3000), 300, -3000);
   scene.add(G.show);
 }
 
 function updateShowcase(dt) {
   const p = G.show;
+  // 沿河谷低空飛行;飛到盡頭就回到起點
   p.position.z += 110 * dt;
-  p.rotation.set(0, 0, Math.sin(G.time * 0.6) * 0.12);
-  p.position.y = 1100 + Math.sin(G.time * 0.8) * 3;
+  if (p.position.z > 9000) p.position.z = -3000;
+  const z = p.position.z;
+  p.position.x = pathX(z);
+  p.rotation.set(0, Math.atan2(pathX(z + 50) - pathX(z - 50), 100), Math.sin(G.time * 0.6) * 0.12);
+  p.position.y = terrainHeight(p.position.x, z) + 230 + Math.sin(G.time * 0.8) * 3;
   setThrottle(p, 0.3, G.time);
   G.showAngle += dt * (G.state === 'select' ? 0.35 : 0.18);
   const r = G.state === 'select' ? 30 : 42;
@@ -136,7 +140,9 @@ function startGame(id = settings.plane) {
   clearBattle();
   if (G.show) { scene.remove(G.show); G.show = null; }
   const p = new Player(scene, id);
-  p.place(new THREE.Vector3(0, 900, -5000), 0, 0);
+  // 從河谷南端出發,機頭順著河谷
+  const z0 = -6000;
+  p.place(new THREE.Vector3(pathX(z0), terrainHeight(pathX(z0), z0) + 280, z0), Math.atan2(pathX(z0 + 200) - pathX(z0 - 200), 400), 0);
   G.player = p;
   G.ribbons = [new Ribbon(scene, 22, 0.3), new Ribbon(scene, 22, 0.3)];
   p.wingTips(tipA, tipB); G.ribbons[0].reset(tipA); G.ribbons[1].reset(tipB);
@@ -164,7 +170,12 @@ function nextWave() {
     const e = new Enemy(scene, cfg);
     const off = (i - (w.enemies.length - 1) / 2) * 260;
     const pos = new THREE.Vector3().copy(p.pos).addScaledVector(ahead, 2300 + Math.random() * 300).addScaledVector(side, off);
-    pos.y = Math.max(700, p.pos.y + (Math.random() - 0.3) * 300);
+    // 正前方是山就改到河谷裡,敵機都在谷中低空出現
+    if (terrainHeight(pos.x, pos.z) > 450) {
+      pos.z = p.pos.z + (ahead.z >= 0 ? 1 : -1) * (2400 + Math.random() * 300);
+      pos.x = pathX(pos.z) + off;
+    }
+    pos.y = terrainHeight(pos.x, pos.z) + 260 + Math.random() * 160;
     e.place(pos, Math.atan2(-ahead.x, -ahead.z), 0);
     G.enemies.push(e);
   });

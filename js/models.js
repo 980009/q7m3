@@ -1,5 +1,5 @@
 // 程式拼出的低面數戰機。機頭朝 +z,上方 +y,左翼在 +x(從機尾往前看時,畫面右側是 -x)。
-import * as THREE from './three.min.js?v=6';
+import * as THREE from './three.min.js?v=7';
 
 const DS = THREE.DoubleSide;
 const phong = (color, extra = {}) => new THREE.MeshPhongMaterial({ color, flatShading: true, shininess: 30, ...extra });
