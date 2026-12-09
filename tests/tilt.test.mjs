@@ -17,17 +17,18 @@ function euler(u) {
 }
 
 // 橫放(螢幕角 90:手機頂端朝左)時的握持姿勢 → beta/gamma。
-// lean:往後仰的角度(螢幕朝天);rollRight:右側往下傾的角度。
+// lean:螢幕往後仰的角度(0 = 直立面向玩家,90 = 平放朝天,超過 90 = 上緣再往下);
+// rollRight:右緣比左緣低的角度。
 function landscape90(lean, rollRight) {
   const l = lean * R; const r = rollRight * R;
   // 螢幕座標:右 = 手機 -y、上 = 手機 +x、z = 螢幕外
-  const sx = -Math.sin(r) * Math.cos(l); const sy = Math.cos(r) * Math.cos(l); const sz = Math.sin(l);
+  const sx = -Math.sin(r); const sy = Math.cos(r) * Math.cos(l); const sz = Math.cos(r) * Math.sin(l);
   return euler({ x: sy, y: -sx, z: sz });
 }
 // 橫放(螢幕角 270:手機頂端朝右)
 function landscape270(lean, rollRight) {
   const l = lean * R; const r = rollRight * R;
-  const sx = -Math.sin(r) * Math.cos(l); const sy = Math.cos(r) * Math.cos(l); const sz = Math.sin(l);
+  const sx = -Math.sin(r); const sy = Math.cos(r) * Math.cos(l); const sz = Math.cos(r) * Math.sin(l);
   return euler({ x: -sy, y: sx, z: sz });
 }
 
@@ -118,9 +119,38 @@ test('刻意的大角度操作不會被自動校正吃掉', () => {
   const c = new TiltControl();
   run(c, 90, landscape90(30, 0), 0.5);
   c.calibrate();
-  const o = run(c, 90, landscape90(52, 20), 3);
+  const o = run(c, 90, landscape90(8, 20), 3);
   assert.ok(o.y > 0.6, `y ${o.y}`);
   assert.ok(o.x > 0.5, `x ${o.x}`);
+});
+
+test('方向:上緣往上翻(螢幕轉向玩家)= 拉高,往下翻 = 俯衝', () => {
+  const c = new TiltControl();
+  run(c, 90, landscape90(40, 0), 0.5);
+  c.calibrate();
+  assert.ok(run(c, 90, landscape90(20, 0), 1).y > 0.2, '上緣往上翻要拉高');
+  assert.ok(run(c, 90, landscape90(60, 0), 1).y < -0.2, '上緣往下翻要俯衝');
+});
+
+test('Bug 重現:接近平放握持時,往上翻和往下翻不可都變成俯衝', () => {
+  const c = new TiltControl();
+  run(c, 90, landscape90(88, 0), 0.5);
+  c.calibrate();
+  const up = run(c, 90, landscape90(68, 0), 1);
+  const c2 = new TiltControl();
+  run(c2, 90, landscape90(88, 0), 0.5);
+  c2.calibrate();
+  const down = run(c2, 90, landscape90(108, 0), 1);
+  assert.ok(up.y > 0.2, `上翻 y ${up.y}`);
+  assert.ok(down.y < -0.2, `下翻 y ${down.y}`);
+});
+
+test('平放與直立握持時,同樣的翻轉角度得到同樣的輸出', () => {
+  const a = new TiltControl(); run(a, 90, landscape90(10, 0), 0.5); a.calibrate();
+  const b = new TiltControl(); run(b, 90, landscape90(85, 0), 0.5); b.calibrate();
+  const ya = run(a, 90, landscape90(-5, 0), 1).y;
+  const yb = run(b, 90, landscape90(70, 0), 1).y;
+  assert.ok(Math.abs(ya - yb) < 0.02, `${ya} vs ${yb}`);
 });
 
 test('重設水平按很多次也不會越來越偏', () => {

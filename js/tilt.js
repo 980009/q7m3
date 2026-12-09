@@ -13,16 +13,16 @@ export function upFromEuler(beta, gamma) {
 }
 
 // 把上方向量換到螢幕座標(依螢幕旋轉角),得到:
-// roll  方向盤角度(度,繞螢幕法線轉、右側往下為正),以重力為準,不需校正,也不受前後仰角影響;
-//       手機接近平放時 uy 很小,用下限 0.3 避免數值暴衝。
-// pitch 螢幕朝天的程度(度,往後仰越多越大),不受方向盤轉動影響,以玩家習慣的握持角度為基準。
+// roll  右緣比左緣低的角度(度,右低為正),以重力為準,不需校正;直立握(方向盤)或平放握(端盤子)都適用。
+// pitch 螢幕在上下平面裡的後仰角度(度):0 = 直立面向玩家,90 = 平放朝天,再往後超過 90。
+//       用 atan2 而不是 asin:asin 在平放時是最大值,往兩邊翻都會變小,兩個方向會被誤判成同一個。
 export function screenAngles(u, angle) {
   const a = ((((angle || 0) % 360) + 360) % 360) * D;
   const ux = u.x * Math.cos(a) - u.y * Math.sin(a);
   const uy = u.x * Math.sin(a) + u.y * Math.cos(a);
   return {
-    roll: Math.atan2(-ux, Math.max(uy, 0.3)) / D,
-    pitch: Math.asin(clamp(u.z, -1, 1)) / D,
+    roll: Math.asin(clamp(-ux, -1, 1)) / D,
+    pitch: Math.atan2(u.z, uy) / D,
   };
 }
 
@@ -72,11 +72,12 @@ export class TiltControl {
       this.pitch0 = wrapDeg(this.pitch0 + dp * (1 - Math.exp(-dt / this.adapt)));
       dp = wrapDeg(this.pitch - this.pitch0);
     }
+    // 上緣往上翻(後仰角變小)= 拉高,所以取負號。
     return {
       x: shape(this.roll, this.dead, this.full),
-      y: shape(dp, this.dead, this.full),
+      y: shape(-dp, this.dead, this.full),
       roll: this.roll,
-      pitch: dp,
+      pitch: -dp,
     };
   }
 }
