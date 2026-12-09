@@ -47,7 +47,7 @@ function applyTier(t) {
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(70, 1, 1, 20000);
-const world = createWorld(scene);
+const world = createWorld(scene, renderer);
 const fx = new FX(scene);
 const sfx = new Sfx();
 const hud = new Hud();
@@ -427,7 +427,9 @@ function sunUV() {
   const camDir = tmp2.set(0, 0, -1).applyQuaternion(camera.quaternion);
   if (camDir.dot(SUN_DIR) < 0.05) return null;
   sunTmp.copy(camera.position).addScaledVector(SUN_DIR, 6000).project(camera);
-  return { x: (sunTmp.x + 1) / 2, y: (sunTmp.y + 1) / 2 };
+  const u = (sunTmp.x + 1) / 2; const v = (sunTmp.y + 1) / 2;
+  if (u < -0.35 || u > 1.35 || v < -0.35 || v > 1.35) return null;
+  return { x: u, y: v };
 }
 
 function tick(dt) {

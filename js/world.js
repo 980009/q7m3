@@ -4,10 +4,45 @@ import * as THREE from './three.min.js?v=9';
 
 // 太陽在左前方低空(玩家開局朝 +z 飛);不放正前方,敵機才不會整場逆光成黑影。
 export const SUN_DIR = new THREE.Vector3(-0.75, 0.16, 0.64).normalize();
-const FOG = new THREE.Color(0xcf9a82);      // 地平線的暖色霧,天空在地平線處與它一致
-const ZENITH = new THREE.Color(0x1f3765);
-const SUN_GLOW = new THREE.Color(0xffb35c);
-const DUSK = new THREE.Color(0x8a7398);     // 背向太陽那一側的紫色天空
+const FOG = new THREE.Color(0xc39a80);      // 地平線的暖色霧,天空在地平線處與它一致
+const ZENITH = new THREE.Color(0x22406e);
+const SUN_GLOW = new THREE.Color(0xffa04a);
+const DUSK = new THREE.Color(0x76678f);     // 背向太陽那一側的紫色天空
+
+// ---- 大氣霧 ----
+// 取代 three 內建的霧:高度霧(谷底濃、山頂淡)+ 遠景霾,霧色朝太陽方向偏金橘,和天空地平線用同一個公式,
+// 所以山的輪廓會一層層淡進天空。常數直接寫進 shader,所有內建材質(含 InstancedMesh)都自動套用。
+const v3 = (c) => (c.isColor ? `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})` : `vec3(${c.x.toFixed(4)}, ${c.y.toFixed(4)}, ${c.z.toFixed(4)})`);
+const SKYFN = `
+vec3 atmosColor(vec3 dir) {
+  float s = max(dot(dir, normalize(${v3(SUN_DIR)})), 0.0);
+  return mix(mix(${v3(FOG)}, ${v3(DUSK)}, 0.5 * (1.0 - s)), ${v3(SUN_GLOW)}, pow(s, 6.0) * 0.85);
+}`;
+THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\n varying float vFogDepth; varying vec3 vFogWorld;\n#endif';
+THREE.ShaderChunk.fog_vertex = `#ifdef USE_FOG
+  vFogDepth = - mvPosition.z;
+  vec4 fogW = vec4(transformed, 1.0);
+  #ifdef USE_INSTANCING
+    fogW = instanceMatrix * fogW;
+  #endif
+  vFogWorld = (modelMatrix * fogW).xyz;
+#endif`;
+THREE.ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG
+  uniform vec3 fogColor; varying float vFogDepth; varying vec3 vFogWorld;
+  uniform float fogNear; uniform float fogFar;
+  ${SKYFN}
+#endif`;
+THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
+  vec3 fv = vFogWorld - cameraPosition;
+  float fd = length(fv);
+  vec3 fdir = fv / max(fd, 1.0);
+  const float HF = 0.0011;
+  float y0 = max(cameraPosition.y, 0.0);
+  float hk = abs(fv.y) > 1.0 ? (exp(-HF * y0) - exp(-HF * (y0 + fv.y))) / (HF * fv.y) : exp(-HF * y0);
+  float depth = fd * (0.00007 * hk + 0.00003);
+  float fogAmt = max(1.0 - exp(-depth), smoothstep(10500.0, 14500.0, fd));
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, atmosColor(fdir), fogAmt);
+#endif`;
 
 export const WORLD = { size: 32000, river: 42 };
 
@@ -51,20 +86,20 @@ export function terrainHeight(x, z) {
   return h;
 }
 
-function makeSky() {
+function makeSky(sunK = 1) {
   const geo = new THREE.SphereGeometry(15000, 32, 16);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: { zen: { value: ZENITH }, hor: { value: FOG }, glow: { value: SUN_GLOW }, dusk: { value: DUSK }, sun: { value: SUN_DIR } },
     vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: `uniform vec3 zen; uniform vec3 hor; uniform vec3 glow; uniform vec3 dusk; uniform vec3 sun; varying vec3 vP;
+      ${SKYFN}
       void main(){
         float s = max(dot(vP, sun), 0.0);
         float h = clamp(vP.y, 0.0, 1.0);
-        vec3 horizon = mix(mix(hor, dusk, 0.55 * (1.0 - s)), glow, pow(s, 6.0) * 0.8);
-        vec3 c = mix(horizon, zen, pow(h * 1.6, 0.55) * (1.0 - 0.35 * pow(s, 3.0)));
-        if (vP.y < 0.0) c = hor;
-        c += glow * pow(s, 60.0) * 1.2 + vec3(1.0, 0.85, 0.6) * smoothstep(0.9992, 0.9997, s) * 14.0;
+        vec3 horizon = atmosColor(vP);
+        vec3 c = mix(horizon, zen, pow(h * 1.4, 0.6) * (1.0 - 0.4 * pow(s, 3.0)));
+        c += glow * pow(s, 60.0) * 1.2 + vec3(1.0, 0.85, 0.6) * smoothstep(0.9992, 0.9997, s) * ${(14 * sunK).toFixed(2)};
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -112,6 +147,30 @@ function groundColor(c, x, y, z, slope) {
 }
 
 // 一塊地形網格。cell 越小越精細;hole 內的頂點壓低,讓位給高解析度的內圈。
+// 由雜訊高度場算出的法線貼圖:低角度夕陽下地表會有細碎的起伏陰影。
+function normalTexture(strength, oct) {
+  const N = 256; const h = new Float32Array(N * N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    let f = 0; let a = 0.5; let fr = 8;
+    for (let o = 0; o < oct; o++) { f += a * noise((x / N) * fr, (y / N) * fr + o * 17); a *= 0.5; fr *= 2; }
+    h[y * N + x] = f;
+  }
+  // 讓雜訊可無縫重複:用環繞索引取鄰點
+  const c = document.createElement('canvas'); c.width = c.height = N;
+  const g = c.getContext('2d'); const img = g.createImageData(N, N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const dx = (h[y * N + ((x + 1) % N)] - h[y * N + ((x + N - 1) % N)]) * strength * 4;
+    const dy = (h[((y + 1) % N) * N + x] - h[((y + N - 1) % N) * N + x]) * strength * 4;
+    const l = Math.hypot(dx, dy, 1); const i = (y * N + x) * 4;
+    img.data[i] = (-dx / l * 0.5 + 0.5) * 255; img.data[i + 1] = (-dy / l * 0.5 + 0.5) * 255; img.data[i + 2] = (1 / l * 0.5 + 0.5) * 255; img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 4;
+  return t;
+}
+
 function terrainPatch(x0, z0, w, d, cell, mat, hole) {
   const nx = Math.round(w / cell); const nz = Math.round(d / cell);
   const geo = new THREE.PlaneGeometry(w, d, nx, nz);
@@ -144,7 +203,7 @@ function terrainPatch(x0, z0, w, d, cell, mat, hole) {
 // 內圈:沿河谷的高解析度地形(約 50 公尺一格);外圈:大範圍的遠景山脈。
 export const INNER = { x0: -4800, x1: 4800, z0: -12500, z1: 12500 };
 function makeTerrain() {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: detailTexture() });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: detailTexture(), normalMap: normalTexture(1.2, 3), normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.96, metalness: 0, envMapIntensity: 0.12 });
   const g = new THREE.Group();
   const I = INNER;
   g.add(terrainPatch(I.x0, I.z0, I.x1 - I.x0, I.z1 - I.z0, 60, mat, null));
@@ -166,8 +225,12 @@ function makeRiver() {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
   geo.setIndex(idx);
-  geo.computeVertexNormals();
-  const mat = new THREE.MeshPhongMaterial({ color: 0x46667e, specular: 0xffc58a, shininess: 90, emissive: 0x2a3042 });
+  const nrm = new Float32Array(verts.length); for (let i = 1; i < nrm.length; i += 3) nrm[i] = 1;
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  const uv = []; for (let i = 0; i < verts.length; i += 3) uv.push(verts[i] / 45, verts[i + 2] / 45);
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  const nm = normalTexture(0.9, 5); nm.repeat.set(1, 1);
+  const mat = new THREE.MeshStandardMaterial({ color: 0x2c4654, roughness: 0.05, metalness: 0.25, normalMap: nm, normalScale: new THREE.Vector2(0.25, 0.25), envMapIntensity: 3.0 });
   return new THREE.Mesh(geo, mat);
 }
 
@@ -270,24 +333,36 @@ function makeClouds() {
 }
 
 
-export function createWorld(scene) {
+export function createWorld(scene, renderer) {
   scene.fog = new THREE.Fog(FOG.getHex(), 2600, 10500);
   scene.background = FOG.clone();
 
   const sky = makeSky();
   scene.add(sky);
 
-  scene.add(new THREE.HemisphereLight(0xb8c4ea, 0x6e4c3c, 1.75));
-  const sun = new THREE.DirectionalLight(0xffb878, 2.6);
+  // 環境反射:把天空烘成環境貼圖,金屬機身、座艙罩、河面都會映出夕陽天空
+  if (renderer) {
+    const envScene = new THREE.Scene(); const envSky = makeSky(0.25); envSky.scale.setScalar(0.1); envScene.add(envSky);
+    const pm = new THREE.PMREMGenerator(renderer);
+    scene.environment = pm.fromScene(envScene, 0.02, 1, 3000).texture;
+    pm.dispose();
+  }
+
+  scene.add(new THREE.HemisphereLight(0x8fa3d6, 0x3a2a22, 0.9));
+  const sun = new THREE.DirectionalLight(0xffaa66, 4.2);
   sun.position.copy(SUN_DIR).multiplyScalar(1000);
   scene.add(sun);
 
   scene.add(makeTerrain());
-  scene.add(makeRiver());
+  const riverMesh = makeRiver(); scene.add(riverMesh); const riverMat = riverMesh.material;
   scene.add(makeFlora());
   scene.add(makeClouds());
 
   return {
-    update(camera) { sky.position.copy(camera.position); },
+    update(camera) {
+      sky.position.copy(camera.position);
+      // 河面漣漪慢慢流動
+      const nm = riverMat.normalMap; if (nm) nm.offset.set(0, (performance.now() * 0.00004) % 1);
+    },
   };
 }

@@ -27,9 +27,14 @@ void main(){
 const RAYS = `
 uniform sampler2D tSrc; uniform vec2 sun; varying vec2 vUv;
 void main(){
-  vec2 d = (sun - vUv) / 28.0;
+  vec2 d = sun - vUv; float L = length(d);
+  d = d / max(L, 1e-4) * min(L, 0.6) / 28.0;      // 步長有上限,遠處的亮點不會被拉成一串殘影
   vec2 p = vUv; float w = 1.0; vec3 c = vec3(0.0);
-  for (int i = 0; i < 28; i++) { p += d; c += texture2D(tSrc, p).rgb * w; w *= 0.93; }
+  for (int i = 0; i < 28; i++) {
+    p += d;
+    float near = smoothstep(0.35, 0.0, distance(p, sun));   // 只取太陽附近的亮部(天空),火焰、爆炸不參與
+    c += texture2D(tSrc, p).rgb * w * near; w *= 0.93;
+  }
   gl_FragColor = vec4(c / 9.0, 1.0);
 }`;
 
@@ -50,7 +55,8 @@ void main(){
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(col, col * vec3(0.9, 0.98, 1.1), (1.0 - l) * 0.35);   // 暗部偏冷
   col = mix(col, col * vec3(1.07, 1.0, 0.9), l * 0.3);            // 亮部偏暖
-  col = max(mix(vec3(l), col, 1.12), 0.0);                         // 飽和度
+  col = max(mix(vec3(l), col, 1.0), 0.0);
+  col = mix(col, col * col * (3.0 - 2.0 * col), 0.35);              // S 曲線加對比
   col *= mix(1.0, smoothstep(0.95, 0.2, length(dc * vec2(1.0, 0.8))), 0.5);  // 暗角
   col = toSRGB(col);
   col += (hash(vUv * res + fract(time) * 97.0) - 0.5) * 0.03;      // 底片顆粒
@@ -73,12 +79,12 @@ export class Post {
     this.quad.frustumCulled = false;
     this.qs = new THREE.Scene(); this.qs.add(this.quad);
     const mk = (fs, u) => new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: fs, uniforms: u, depthTest: false, depthWrite: false, toneMapped: false });
-    this.mBright = mk(BRIGHT, { tSrc: { value: null }, texel: { value: new THREE.Vector2() }, thresh: { value: this.hdr ? 1.0 : 0.82 } });
+    this.mBright = mk(BRIGHT, { tSrc: { value: null }, texel: { value: new THREE.Vector2() }, thresh: { value: this.hdr ? 1.5 : 0.88 } });
     this.mBlur = mk(BLUR, { tSrc: { value: null }, dir: { value: new THREE.Vector2() } });
     this.mRays = mk(RAYS, { tSrc: { value: null }, sun: { value: new THREE.Vector2() } });
     this.mComp = mk(COMP, {
       tScene: { value: null }, tBloom: { value: null }, tRays: { value: null },
-      exposure: { value: 1.25 }, bloomK: { value: 0.9 }, raysK: { value: 0.55 }, time: { value: 0 }, res: { value: new THREE.Vector2() },
+      exposure: { value: 1.0 }, bloomK: { value: 0.7 }, raysK: { value: 0.55 }, time: { value: 0 }, res: { value: new THREE.Vector2() },
     });
     this.black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); this.black.needsUpdate = true;
     this.opts = { bloom: true, rays: true, scale: 1 };

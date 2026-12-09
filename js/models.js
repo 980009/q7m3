@@ -3,10 +3,14 @@
 import * as THREE from './three.min.js?v=9';
 
 const DS = THREE.DoubleSide;
-const phong = (color, extra = {}) => new THREE.MeshPhongMaterial({ color, shininess: 45, specular: 0x4a4f55, ...extra });
-const GLASS = new THREE.MeshPhongMaterial({ color: 0x2a3e52, shininess: 160, specular: 0xffd8b0, transparent: true, opacity: 0.88 });
-const METAL = phong(0x4a4c50, { shininess: 80, specular: 0x888888, side: DS });
-const BURNT = phong(0x2a2622, { shininess: 20, side: DS });
+// 物理材質:搭配天空環境貼圖,機身是半金屬的消光漆面,座艙罩是鍍金反光玻璃。
+const phong = (color, extra = {}) => {
+  const { shininess, specular, ...rest } = extra;
+  return new THREE.MeshStandardMaterial({ color, metalness: 0.35, roughness: shininess > 60 ? 0.35 : 0.55, envMapIntensity: 0.9, ...rest });
+};
+const GLASS = new THREE.MeshStandardMaterial({ color: 0x8a6a3a, metalness: 1.0, roughness: 0.06, transparent: true, opacity: 0.94, envMapIntensity: 1.6 });
+const METAL = new THREE.MeshStandardMaterial({ color: 0x6a6c70, metalness: 0.9, roughness: 0.32, side: DS });
+const BURNT = new THREE.MeshStandardMaterial({ color: 0x3a3028, metalness: 0.7, roughness: 0.55, side: DS });
 const DARK = new THREE.MeshBasicMaterial({ color: 0x07090b, side: DS });
 const FLAME = new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
 const FLAME_CORE = new THREE.MeshBasicMaterial({ color: 0xfff0c0, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
