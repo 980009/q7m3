@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0a1520">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>臺海空戰</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%230a1520%22/%3E%3Cpath d=%22M16 4l3 10 9 4-9 2-1 6 3 2h-10l3-2-1-6-9-2 9-4z%22 fill=%22%239dffb4%22/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <canvas id="hudCanvas" aria-hidden="true"></canvas>
+
+  <div id="loading" class="screen show" role="status">
+    <p class="load-text">載入中…</p>
+  </div>
+
+  <div id="error" class="screen" role="alert">
+    <div class="panel">
+      <h2>無法啟動遊戲</h2>
+      <p id="errorMsg">這支手機的瀏覽器不支援 WebGL。請改用最新版 Chrome 或 Safari 開啟。</p>
+    </div>
+  </div>
+
+  <!-- 標題 -->
+  <section id="title" class="screen" aria-labelledby="gameTitle">
+    <div class="title-wrap">
+      <p class="eyebrow">國防科技期末報告 · 第六組</p>
+      <h1 id="gameTitle">臺海空戰</h1>
+      <p class="sub">駕駛中華民國空軍戰機，攔截三波來犯敵機，最後一波是 SU-35。</p>
+      <button id="btnStart" class="btn primary">出擊</button>
+      <p class="tip">橫放手機體驗較好 · 全程約 3 分鐘</p>
+    </div>
+  </section>
+
+  <!-- 選機 -->
+  <section id="select" class="screen" aria-labelledby="selectTitle">
+    <header class="select-head">
+      <h2 id="selectTitle">選擇座機</h2>
+      <div class="seg" role="radiogroup" aria-label="操控方式">
+        <button class="seg-btn" role="radio" data-ctrl="touch" aria-checked="true">觸控</button>
+        <button class="seg-btn" role="radio" data-ctrl="tilt" aria-checked="false">傾斜手機</button>
+      </div>
+    </header>
+    <div id="cards" class="cards" role="radiogroup" aria-label="機型"></div>
+    <footer class="select-foot">
+      <button id="btnBack" class="btn ghost">返回</button>
+      <button id="btnFly" class="btn primary">起飛</button>
+    </footer>
+  </section>
+
+  <!-- 遊戲中 HUD(DOM 部分) -->
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <div class="hud-chip" id="hudWave">第 1 波</div>
+      <div class="hud-chip"><span class="k">擊落</span> <span id="hudKills">0</span></div>
+      <div class="hud-chip mono" id="hudTime">0:00</div>
+    </div>
+    <button id="btnPause" class="icon-btn" aria-label="暫停">II</button>
+    <div class="hud-status">
+      <div class="bar-row"><span class="k">機體</span><div class="bar"><i id="hpBar"></i></div></div>
+      <div class="bar-row"><span class="k">加力</span><div class="bar ab"><i id="abBar"></i></div></div>
+      <div class="bar-row"><span class="k">飛彈</span><span id="hudMsl" class="mono">8</span></div>
+    </div>
+    <div id="controls" class="controls">
+      <button id="btnBoost" class="ctrl boost" aria-label="加力">加力</button>
+      <button id="btnMsl" class="ctrl msl" aria-label="發射飛彈">飛彈</button>
+      <button id="btnGun" class="ctrl gun" aria-label="機砲">機砲</button>
+    </div>
+    <div id="stick" class="stick hidden" aria-hidden="true"><i></i></div>
+    <button id="btnRecenter" class="recenter hidden">重設水平</button>
+    <div id="banner" class="banner" aria-live="polite"></div>
+    <div id="warn" class="warn" aria-live="assertive"></div>
+    <aside id="bossCard" class="boss-card" aria-live="polite">
+      <p class="eyebrow">敵機情報</p>
+      <h3>SU-35 側衛-E</h3>
+      <ul>
+        <li>俄羅斯蘇愷航空集團設計，4++ 世代多用途戰機</li>
+        <li>高機動、雷達強、航程遠，主打空中優勢</li>
+        <li>這架會發射追蹤飛彈：聽到警報就急轉閃避</li>
+      </ul>
+    </aside>
+  </div>
+
+  <!-- 暫停 -->
+  <section id="pause" class="screen" aria-labelledby="pauseTitle">
+    <div class="panel">
+      <h2 id="pauseTitle">暫停</h2>
+      <div class="setting">
+        <span>操控</span>
+        <div class="seg" role="radiogroup" aria-label="操控方式">
+          <button class="seg-btn" role="radio" data-ctrl="touch" aria-checked="true">觸控</button>
+          <button class="seg-btn" role="radio" data-ctrl="tilt" aria-checked="false">傾斜手機</button>
+        </div>
+      </div>
+      <label class="setting"><span>上下反轉</span><input type="checkbox" id="optInvert"></label>
+      <label class="setting"><span>音效</span><input type="checkbox" id="optSound" checked></label>
+      <div class="row">
+        <button id="btnQuit" class="btn ghost">回選單</button>
+        <button id="btnResume" class="btn primary">繼續</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 結算 -->
+  <section id="result" class="screen" aria-labelledby="resultTitle">
+    <div class="panel result">
+      <p class="eyebrow" id="resultPlane">F-16V</p>
+      <h2 id="resultTitle">任務完成</h2>
+      <div class="rank" id="resultRank">S</div>
+      <dl class="stats">
+        <div><dt>擊落</dt><dd id="rKills">0</dd></div>
+        <div><dt>用時</dt><dd id="rTime">0:00</dd></div>
+        <div><dt>分數</dt><dd id="rScore">0</dd></div>
+      </dl>
+      <div class="row">
+        <button id="btnChange" class="btn ghost">換機</button>
+        <button id="btnAgain" class="btn primary">再玩一次</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="rotateHint" class="toast" role="status">橫放手機視野更大</div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
