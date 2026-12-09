@@ -79,27 +79,6 @@ export function scoreRun({ kills, bossKilled, hp, maxHp, seconds, won }) {
   return { score, rank };
 }
 
-// 將 deviceorientation 的 beta/gamma 依螢幕方向換算成 [-1,1] 的 (x 左右轉向, y 俯仰)。
-// base 是開啟當下的中立值。
-export function tiltToSteer(beta, gamma, angle, base = { beta: 0, gamma: 0 }, range = 25) {
-  const b = (beta || 0) - base.beta;
-  const g = (gamma || 0) - base.gamma;
-  let x; let y;
-  switch (((angle % 360) + 360) % 360) {
-    case 90: x = b; y = -g; break;
-    case 270: x = -b; y = g; break;
-    case 180: x = -g; y = -b; break;
-    default: x = g; y = b; break;
-  }
-  const clamp = (v) => Math.max(-1, Math.min(1, v / range));
-  return { x: clamp(x), y: clamp(y) };
-}
-
-// 預設為橫放持握時的中立值(螢幕朝向玩家、微微後仰)
-export function neutralFromOrientation(beta, gamma) {
-  return { beta: beta || 0, gamma: gamma || 0 };
-}
-
 // 浮動搖桿:由起點到目前觸點的位移換成 [-1,1],超過半徑飽和,內圈有死區。
 export function joystick(dx, dy, radius = 70, dead = 0.08) {
   const m = Math.hypot(dx, dy);

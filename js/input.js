@@ -1,5 +1,6 @@
 // 觸控浮動搖桿、按鈕、傾斜感測器、鍵盤。輸出 x(右正)、y(上正)、gun、boost、missile(單次)。
-import { joystick, tiltToSteer } from './logic.js';
+import { joystick } from './logic.js';
+import { TiltControl } from './tilt.js';
 
 export class Input {
   constructor(layer) {
@@ -9,7 +10,9 @@ export class Input {
     this.invert = false;
     this.enabled = false;
     this.stickId = null; this.stickOrigin = { x: 0, y: 0 }; this.stickVal = { x: 0, y: 0 };
-    this.tilt = null; this.tiltBase = null; this.tiltVal = { x: 0, y: 0 };
+    this.tiltCtl = new TiltControl(); this.tiltOn = false;
+    this.gauge = document.getElementById('tiltGauge');
+    this.gaugeKnob = this.gauge.querySelector('i');
     this.keys = new Set();
     this.stickEl = document.getElementById('stick');
     this.knob = this.stickEl.querySelector('i');
@@ -35,10 +38,7 @@ export class Input {
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => { this.keys.clear(); this.gun = false; this.boost = false; });
 
-    this.onOrient = (e) => {
-      this.tilt = { beta: e.beta, gamma: e.gamma };
-      if (!this.tiltBase) this.tiltBase = { ...this.tilt };
-    };
+    this.onOrient = (e) => this.tiltCtl.feed(e.beta, e.gamma);
     document.getElementById('btnRecenter').addEventListener('click', () => this.recenter());
   }
 
@@ -84,29 +84,34 @@ export class Input {
     this.stickEl.classList.add('hidden');
   }
 
-  // 必須在使用者點擊事件內呼叫(iOS 授權)。回傳是否成功。
+  // 必須在使用者點擊事件內呼叫(iOS 授權)。回傳 'ok' | 'denied' | 'nosensor'。
   async enableTilt() {
     const DOE = window.DeviceOrientationEvent;
-    if (!DOE) return false;
+    if (!DOE) return 'nosensor';
     try {
       if (typeof DOE.requestPermission === 'function') {
         const r = await DOE.requestPermission();
-        if (r !== 'granted') return false;
+        if (r !== 'granted') return 'denied';
       }
-    } catch { return false; }
+    } catch { return 'denied'; }
+    this.tiltCtl = new TiltControl();
     window.removeEventListener('deviceorientation', this.onOrient);
     window.addEventListener('deviceorientation', this.onOrient);
-    this.tiltBase = null;
-    return true;
+    // 有些裝置(電腦)會接受監聽但永遠不給數值:等一秒確認真的有資料。
+    for (let i = 0; i < 20 && !this.tiltCtl.u; i++) await new Promise((r) => setTimeout(r, 50));
+    if (!this.tiltCtl.u) { this.disableTilt(); return 'nosensor'; }
+    this.tiltOn = true;
+    return 'ok';
   }
 
-  disableTilt() { window.removeEventListener('deviceorientation', this.onOrient); this.tilt = null; }
+  disableTilt() { window.removeEventListener('deviceorientation', this.onOrient); this.tiltOn = false; }
 
-  recenter() { if (this.tilt) this.tiltBase = { ...this.tilt }; }
+  recenter() { this.tiltCtl.calibrate(); }
 
   setMode(mode) {
     this.mode = mode;
     document.getElementById('btnRecenter').classList.toggle('hidden', mode !== 'tilt');
+    this.gauge.classList.toggle('hidden', mode !== 'tilt');
     if (mode !== 'touch') this.onUp({ pointerId: this.stickId });
   }
 
@@ -117,12 +122,17 @@ export class Input {
     this.recenter();
   }
 
-  sample() {
+  sample(dt = 1 / 60) {
     let x = 0; let y = 0;
-    if (this.mode === 'tilt' && this.tilt && this.tiltBase) {
-      const angle = (screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0;
-      const t = tiltToSteer(this.tilt.beta, this.tilt.gamma, angle, this.tiltBase, 22);
+    if (this.mode === 'tilt' && this.tiltOn) {
+      const angle = screen.orientation ? screen.orientation.angle : (window.orientation || 0);
+      const t = this.tiltCtl.update(dt, angle);
       x = t.x; y = t.y;
+      // 指示器:圓點位置 = 目前傾斜量,內圈 = 死區
+      const kx = Math.max(-1, Math.min(1, t.roll / this.tiltCtl.full));
+      const ky = Math.max(-1, Math.min(1, t.pitch / this.tiltCtl.full));
+      this.gaugeKnob.style.transform = `translate(${kx * 34}px, ${-ky * 34}px)`;
+      this.gauge.classList.toggle('on', x !== 0 || y !== 0);
     } else {
       x = this.stickVal.x; y = this.stickVal.y;
     }

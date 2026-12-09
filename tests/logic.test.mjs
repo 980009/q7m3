@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  inLockCone, pickLockTarget, stepLock, scoreRun, tiltToSteer, joystick, WAVES, AIRCRAFT, LOCK_TIME,
+  inLockCone, pickLockTarget, stepLock, scoreRun, joystick, WAVES, AIRCRAFT, LOCK_TIME,
 } from '../js/logic.js';
 
 const O = { x: 0, y: 0, z: 0 };
@@ -60,18 +60,6 @@ test('評分:全勝高分拿 S', () => {
 test('評分:勝利但慢又殘血是 B', () => {
   const r = scoreRun({ kills: 10, bossKilled: true, hp: 10, maxHp: 100, seconds: 300, won: true });
   assert.equal(r.rank, 'B');
-});
-
-test('傾斜換算:橫放與直放的方向', () => {
-  assert.deepEqual(tiltToSteer(0, 12.5, 0), { x: 0.5, y: 0 });
-  assert.deepEqual(tiltToSteer(12.5, 0, 90), { x: 0.5, y: -0 });
-  assert.deepEqual(tiltToSteer(12.5, 0, 270), { x: -0.5, y: 0 });
-});
-
-test('傾斜換算:扣掉中立值並限幅', () => {
-  const r = tiltToSteer(60, 0, 90, { beta: 40, gamma: 0 });
-  assert.equal(r.x, 0.8);
-  assert.equal(tiltToSteer(500, 0, 90).x, 1);
 });
 
 test('搖桿:死區、飽和、方向', () => {

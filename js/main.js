@@ -123,8 +123,10 @@ function syncCtrlButtons() {
 
 async function chooseCtrl(mode) {
   if (mode === 'tilt') {
-    const ok = await input.enableTilt();
-    if (!ok) { toast('這支手機沒有開放傾斜感測器,改用觸控操作'); mode = 'touch'; }
+    const r = await input.enableTilt();
+    if (r === 'denied') { toast('沒有取得感測器權限,改用觸控操作。要用傾斜請重新整理後按「允許」', 4); mode = 'touch'; }
+    else if (r === 'nosensor') { toast('這台裝置讀不到傾斜感測器,改用觸控操作', 3); mode = 'touch'; }
+    else toast('傾斜操控:開局時的握持角度就是水平,左右像方向盤', 3.5);
   } else input.disableTilt();
   settings.ctrl = mode;
   input.setMode(mode);
@@ -168,6 +170,7 @@ function startGame(id = settings.plane) {
   hud.banner('起飛!準備接敵', 2);
   after(2.2, () => nextWave());
   if (innerHeight > innerWidth && !G.rotHinted) { G.rotHinted = true; toast('橫放手機視野更大', 3); }
+  else if (settings.ctrl === 'tilt') toast('以現在的握持角度為水平,姿勢跑掉可按左下「重設水平」', 3);
   G.perf = { t: 0, frames: 0, checked: 0 };
 }
 
@@ -255,7 +258,7 @@ function finish(won) {
 function updatePlay(dt) {
   const p = G.player;
   G.time += dt;
-  const inp = input.sample();
+  const inp = input.sample(dt);
 
   if (p.alive) {
     if (p.update(dt, inp, G.time)) { events.playerHit(30); hud.banner('撞擊地面!', 1.2); }

@@ -140,6 +140,10 @@ canvas { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block
 
 .stick { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border: 2px solid var(--hud-dim); border-radius: 50%; }
 .stick i { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: rgba(157, 255, 180, 0.35); }
+.tilt-gauge { position: absolute; left: calc(var(--sp-4) + var(--safe-l)); bottom: calc(68px + var(--safe-b)); width: 88px; height: 88px; border: 2px solid var(--hud-dim); border-radius: 50%; background: rgba(4,14,10,.35); }
+.tilt-gauge b { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 1px dashed var(--hud-dim); border-radius: 50%; }
+.tilt-gauge i { position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: var(--hud-dim); }
+.tilt-gauge.on i { background: var(--hud); }
 .recenter { position: absolute; left: calc(var(--sp-4) + var(--safe-l)); bottom: calc(var(--sp-4) + var(--safe-b)); min-height: 44px; padding: 0 var(--sp-3); border-radius: var(--r); border: 1px solid var(--hud-dim); background: rgba(4,14,10,.45); color: var(--hud); font: 600 13px var(--font); }
 
 .banner { position: absolute; left: 0; right: 0; top: 26%; text-align: center; font-size: clamp(24px, 5vw, 40px); font-weight: 800; letter-spacing: 0.25em; opacity: 0; transition: opacity 0.4s; text-shadow: 0 0 12px rgba(0,0,0,.6); }
