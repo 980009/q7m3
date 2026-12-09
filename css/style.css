@@ -197,3 +197,38 @@ canvas { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block
   .warn.show { animation: none; }
   .banner, .boss-card, .toast { transition: none; }
 }
+
+/* ---------- 黃昏主題(覆寫上方的基本樣式) ---------- */
+:root {
+  --amber: #ffb35c; --amber-deep: #e8803a;
+  --panel: rgba(22, 12, 20, 0.78);
+  --line: rgba(255, 214, 170, 0.18);
+  --accent: #ffb35c;
+}
+html, body, #loading { background: #140a12; }
+.eyebrow { color: var(--amber); }
+.btn { clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); border-radius: 0; }
+.btn.primary { background: linear-gradient(180deg, #ffc47a, var(--amber-deep)); color: #2a1206; border-color: transparent; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.25); }
+.btn.ghost { background: rgba(255, 214, 170, 0.06); }
+.panel { border-radius: 2px; border-top: 2px solid var(--amber); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45); }
+
+#title { background: linear-gradient(90deg, rgba(18, 8, 16, 0.88) 0%, rgba(18, 8, 16, 0.45) 50%, rgba(18, 8, 16, 0) 100%); }
+.title-wrap { border-left: 2px solid var(--amber); padding-left: var(--sp-5); max-width: 540px; }
+.title-wrap h1 {
+  font-weight: 900; letter-spacing: 0.14em;
+  background: linear-gradient(180deg, #fff6ea 35%, var(--amber) 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 4px 18px rgba(255, 140, 60, 0.35));
+}
+.callsign { margin: 0 0 var(--sp-3); font: 600 11px var(--mono); letter-spacing: 0.32em; color: rgba(255, 214, 170, 0.7); }
+.rules li::marker { color: var(--amber); }
+.title-wrap .sub, .rules, .tip { color: #d9c3b4; }
+
+#select { background: linear-gradient(180deg, rgba(18, 8, 16, 0.75), rgba(18, 8, 16, 0) 30%, rgba(18, 8, 16, 0) 55%, rgba(18, 8, 16, 0.88)); }
+.card { border-radius: 2px; transition: border-color 0.2s, transform 0.2s; }
+.card[aria-checked="true"] { border-color: var(--amber); box-shadow: inset 0 0 0 1px var(--amber), 0 0 24px rgba(255, 160, 80, 0.18); transform: translateY(-2px); }
+.pips i.on { background: var(--amber); }
+.setting input[type="checkbox"] { accent-color: var(--amber); }
+.rank { color: var(--amber); text-shadow: 0 0 30px rgba(255, 160, 80, 0.45); }
+.stats div { border-radius: 2px; }
+@media (max-height: 420px) { .callsign { margin-bottom: var(--sp-1); font-size: 10px; } }
+@media (prefers-reduced-motion: reduce) { .card { transition: none; } }

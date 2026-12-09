@@ -86,12 +86,15 @@ function updateShowcase(dt) {
   p.position.y = terrainHeight(p.position.x, z) + 230 + Math.sin(G.time * 0.8) * 3;
   setThrottle(p, 0.3, G.time);
   G.showAngle += dt * (G.state === 'select' ? 0.35 : 0.18);
-  const r = G.state === 'select' ? 30 : 42;
-  const a = G.showAngle + 0.9;
-  camera.position.set(p.position.x + Math.sin(a) * r, p.position.y + 6, p.position.z + Math.cos(a) * r);
+  const r = G.state === 'select' ? 30 : 34;
+  // 標題畫面:鏡頭在飛機右後方,順著河谷往前看;選機畫面:繞機旋轉
+  const a = G.state === 'select' ? G.showAngle + 0.9 : p.rotation.y + Math.PI + 0.75 + Math.sin(G.time * 0.15) * 0.2;
+  // 選機時鏡頭略低於飛機往上看,背景是夕陽天空而不是地面
+  camera.position.set(p.position.x + Math.sin(a) * r, p.position.y + (G.state === 'select' ? -7 : 6), p.position.z + Math.cos(a) * r);
   // 選機時讓飛機偏畫面上方,不被卡片擋住
   camera.lookAt(tmp.copy(p.position).add(tmp2.set(0, G.state === 'select' ? -9 : 0, 0)));
-  if (G.state === 'title' && camera.aspect > 1) camera.position.x -= 8;
+  // 標題畫面:鏡頭往左平移,讓飛機落在文字右邊
+  if (G.state === 'title' && camera.aspect > 1) camera.translateX(-17);
   camera.up.copy(WORLD_UP);
 }
 
