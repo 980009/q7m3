@@ -271,64 +271,148 @@ function scatter(mesh, count, pick, seed) {
   return mesh;
 }
 
-// 針葉樹:三層樹冠 + 樹幹;闊葉樹:圓樹冠;岩石:不規則多面體。顏色逐棵略有差異。
+// 把幾何的頂點依方向加一點固定的隨機起伏,輪廓就不會是工整的幾何體。
+function roughen(geo, amt, seed) {
+  const pos = geo.attributes.position; const v = new THREE.Vector3();
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const cache = new Map();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const key = `${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)}`;  // 共用頂點要位移一致,才不會裂開
+    if (!cache.has(key)) cache.set(key, [1 + (rnd() - 0.5) * amt, (rnd() - 0.5) * amt * 0.5]);
+    const [k, dy] = cache.get(key);
+    pos.setXYZ(i, v.x * k, v.y + dy, v.z * k);
+  }
+  // 平滑法線:同一位置的頂點共用平均後的法線
+  geo.computeVertexNormals();
+  const nor = geo.attributes.normal; const acc = new Map(); const keys = [];
+  for (let i = 0; i < pos.count; i++) {
+    const key = `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`; keys.push(key);
+    const n = acc.get(key) || [0, 0, 0]; n[0] += nor.getX(i); n[1] += nor.getY(i); n[2] += nor.getZ(i); acc.set(key, n);
+  }
+  for (let i = 0; i < pos.count; i++) { const n = acc.get(keys[i]); const l = Math.hypot(n[0], n[1], n[2]) || 1; nor.setXYZ(i, n[0] / l, n[1] / l, n[2] / l); }
+  return geo;
+}
+
+// 針葉樹:四層參差的樹冠 + 樹幹;闊葉樹:凹凸的圓樹冠;岩石:不規則圓石。顏色逐棵略有差異。
 function makeFlora() {
   const g = new THREE.Group();
   const layers = [];
-  for (const [r, h, y] of [[1, 0.5, 0.3], [0.78, 0.45, 0.55], [0.52, 0.42, 0.78]]) {
-    const c = new THREE.ConeGeometry(r, h, 7, 1, true); c.translate(0, y, 0); layers.push(c);
+  let ls = 3;
+  for (const [r, h, y] of [[1, 0.42, 0.26], [0.82, 0.4, 0.46], [0.62, 0.36, 0.64], [0.4, 0.34, 0.82]]) {
+    const c = new THREE.ConeGeometry(r, h, 8, 1, true).toNonIndexed(); c.translate(0, y, 0);
+    roughen(c, 0.45, ls += 7); layers.push(c);
   }
-  const trunk = new THREE.CylinderGeometry(0.08, 0.1, 0.32, 5, 1, true); trunk.translate(0, 0.16, 0); layers.push(trunk);
-  const pine = new THREE.InstancedMesh(mergeGeos(layers), new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }), 5500);
-  g.add(scatter(pine, 5500, (x, y, z, slope, rnd, col) => {
+  const trunk = new THREE.CylinderGeometry(0.06, 0.09, 0.3, 5, 1, true).toNonIndexed(); trunk.translate(0, 0.15, 0); layers.push(trunk);
+  const pine = new THREE.InstancedMesh(mergeGeos(layers), new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }), 5000);
+  g.add(scatter(pine, 5000, (x, y, z, slope, rnd, col) => {
     if (y < WORLD.river + 25 || y > 1250 || slope > 0.62) return null;
     if (noise(x / 700, z / 700) < 0.32) return null; // 成片的林子,中間留空地
     const k = 0.7 + rnd() * 0.8;
-    col.setHSL(0.3 + rnd() * 0.06, 0.35 + rnd() * 0.15, 0.17 + rnd() * 0.08);
-    return { w: 12 * k, h: 44 * k, dy: -2 };
+    col.setHSL(0.27 + rnd() * 0.07, 0.28 + rnd() * 0.15, 0.13 + rnd() * 0.07);
+    return { w: 11 * k, h: 46 * k, dy: -2 };
   }, 11));
 
-  const leafy = new THREE.InstancedMesh(mergeGeos([new THREE.IcosahedronGeometry(1, 0).translate(0, 1.1, 0), new THREE.CylinderGeometry(0.12, 0.16, 0.7, 5, 1, true).translate(0, 0.35, 0)]),
-    new THREE.MeshLambertMaterial({ color: 0xffffff }), 2200);
-  g.add(scatter(leafy, 2200, (x, y, z, slope, rnd, col) => {
+  const crown = roughen(new THREE.IcosahedronGeometry(1, 1), 0.5, 77); crown.scale(1, 0.85, 1); crown.translate(0, 1.15, 0);
+  const leafy = new THREE.InstancedMesh(mergeGeos([crown, new THREE.CylinderGeometry(0.1, 0.15, 0.7, 5, 1, true).toNonIndexed().translate(0, 0.35, 0)]),
+    new THREE.MeshLambertMaterial({ color: 0xffffff }), 1200);
+  g.add(scatter(leafy, 1200, (x, y, z, slope, rnd, col) => {
     if (y < WORLD.river + 12 || y > 420 || slope > 0.4) return null;
     const k = 0.7 + rnd() * 0.7;
-    col.setHSL(0.2 + rnd() * 0.08, 0.4, 0.22 + rnd() * 0.1);
+    col.setHSL(0.17 + rnd() * 0.08, 0.32, 0.18 + rnd() * 0.08);
     return { w: 11 * k, h: 12 * k, dy: -1 };
   }, 29));
 
-  const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), 1400);
-  g.add(scatter(rocks, 1400, (x, y, z, slope, rnd, col) => {
+  const rockGeo = roughen(new THREE.IcosahedronGeometry(1, 0), 0.4, 123);
+  const rocks = new THREE.InstancedMesh(rockGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), 1100);
+  g.add(scatter(rocks, 1100, (x, y, z, slope, rnd, col) => {
     const nearRiver = Math.abs(x - pathX(z)) < 260;
     if (!(slope > 0.7 || (nearRiver && rnd() < 0.5))) return null;
     const k = nearRiver ? 4 + rnd() * 6 : 8 + rnd() * 22;
-    col.setHSL(0.07, 0.12, 0.34 + rnd() * 0.18);
-    return { w: k, h: k * (0.5 + rnd() * 0.5), dy: 0, tilt: true };
+    col.setHSL(0.07, 0.1, 0.24 + rnd() * 0.12);
+    return { w: k, h: k * (0.45 + rnd() * 0.4), dy: -k * 0.15, tilt: true };
   }, 41));
   return g;
 }
 
-function makeClouds() {
-  const geo = new THREE.IcosahedronGeometry(1, 1);
-  const mat = new THREE.MeshLambertMaterial({ color: 0xffe3cf, emissive: 0xd98f78, emissiveIntensity: 0.55 });
-  const COUNT = 170;
-  const mesh = new THREE.InstancedMesh(geo, mat, COUNT);
-  const m = new THREE.Matrix4(); const q = new THREE.Quaternion(); const s = new THREE.Vector3(); const p = new THREE.Vector3();
-  let i = 0;
-  let seed = 7;
-  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  while (i < COUNT) {
-    const cx = (rnd() - 0.5) * 20000; const cz = (rnd() - 0.5) * 20000; const cy = 2700 + rnd() * 900;
-    const puffs = 4 + Math.floor(rnd() * 5);
-    for (let k = 0; k < puffs && i < COUNT; k++, i++) {
-      p.set(cx + (rnd() - 0.5) * 380, cy + (rnd() - 0.5) * 40, cz + (rnd() - 0.5) * 240);
-      const r = 80 + rnd() * 110;
-      s.set(r * 1.8, r * 0.45, r);
-      q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rnd() * 3);
-      m.compose(p, q, s);
-      mesh.setMatrixAt(i, m);
+// ---- 雲 ----
+// 柔和的雲團貼圖(2x2 圖集,四種形狀),用面向鏡頭的貼片排成雲堆;朝太陽那側亮金色,背光面偏紫灰。
+function cloudAtlas() {
+  const S = 128; const c = document.createElement('canvas'); c.width = c.height = S * 2;
+  const g = c.getContext('2d');
+  let seed = 3; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let t = 0; t < 4; t++) {
+    const ox = (t % 2) * S; const oy = Math.floor(t / 2) * S;
+    g.save(); g.beginPath(); g.rect(ox, oy, S, S); g.clip();
+    for (let i = 0; i < 26; i++) {
+      const a = rnd() * Math.PI * 2; const d = Math.sqrt(rnd()) * S * 0.26;
+      const x = ox + S / 2 + Math.cos(a) * d; const y = oy + S * 0.55 + Math.sin(a) * d * 0.6;
+      const r = S * (0.1 + rnd() * 0.16);
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, 'rgba(255,255,255,0.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
     }
+    g.restore();
   }
+  const t = new THREE.CanvasTexture(c);
+  return t;
+}
+
+function makeClouds() {
+  const quad = new THREE.PlaneGeometry(1, 1);
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.index = quad.index; geo.attributes.position = quad.attributes.position; geo.attributes.uv = quad.attributes.uv;
+  const off = []; const info = [];
+  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const cluster = (cx, cy, cz, n, spread, size) => {
+    for (let k = 0; k < n; k++) {
+      off.push(cx + (rnd() - 0.5) * spread, cy + (rnd() - 0.3) * size * 0.35, cz + (rnd() - 0.5) * spread * 0.7);
+      info.push(size * (0.6 + rnd() * 0.6), Math.floor(rnd() * 4), rnd());
+    }
+  };
+  for (let i = 0; i < 34; i++) cluster((rnd() - 0.5) * 22000, 2800 + rnd() * 900, (rnd() - 0.5) * 22000, 7 + Math.floor(rnd() * 6), 900, 520);
+  // 山腰的低雲:幾縷掛在山脊旁,飛行時會從旁邊掠過
+  for (let i = 0; i < 26; i++) {
+    const z = (rnd() - 0.5) * 22000; const side = rnd() < 0.5 ? -1 : 1;
+    const x = pathX(z) + side * (900 + rnd() * 1400);
+    cluster(x, Math.max(terrainHeight(x, z) * 0.6, 500) + 300 + rnd() * 400, z, 4 + Math.floor(rnd() * 3), 600, 300);
+  }
+  geo.setAttribute('offset', new THREE.InstancedBufferAttribute(new Float32Array(off), 3));
+  geo.setAttribute('info', new THREE.InstancedBufferAttribute(new Float32Array(info), 3));
+  geo.instanceCount = off.length / 3;
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { map: { value: cloudAtlas() } },
+    vertexShader: `attribute vec3 offset; attribute vec3 info; varying vec2 vUv; varying vec3 vW; varying float vH; varying float vR;
+      void main(){
+        vec2 cell = vec2(mod(info.y, 2.0), floor(info.y / 2.0));
+        vUv = (uv + cell) * 0.5; vH = uv.y; vR = info.z;
+        vec4 mv = modelViewMatrix * vec4(offset, 1.0);
+        mv.xy += position.xy * vec2(info.x * 2.2, info.x * 0.85);
+        vW = offset + (inverse(mat3(viewMatrix)) * vec3(position.xy * vec2(info.x * 2.2, info.x * 0.85), 0.0));
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `uniform sampler2D map; varying vec2 vUv; varying vec3 vW; varying float vH; varying float vR;
+      ${SKYFN}
+      void main(){
+        float a = texture2D(map, vUv).a;
+        if (a < 0.01) discard;
+        vec3 fv = vW - cameraPosition; float fd = length(fv); vec3 dir = fv / fd;
+        float toSun = max(dot(dir, normalize(${v3(SUN_DIR)})), 0.0);
+        vec3 shade = vec3(0.3, 0.25, 0.32);
+        vec3 lit = vec3(0.92, 0.6, 0.42);
+        vec3 c = mix(shade, lit, clamp(vH * 0.9 + 0.1 + vR * 0.15, 0.0, 1.0));
+        c += vec3(1.4, 0.8, 0.4) * pow(toSun, 8.0) * (1.0 - a) * 2.0;   // 逆光時雲邊透出金光
+        float fogAmt = max(1.0 - exp(-fd * 0.00011), smoothstep(10500.0, 15000.0, fd)) * 0.85;
+        c = mix(c, atmosColor(dir), fogAmt);
+        gl_FragColor = vec4(c, min(a * 1.15, 0.9) * (1.0 - smoothstep(12000.0, 16000.0, fd)));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 2;
   return mesh;
 }
 
