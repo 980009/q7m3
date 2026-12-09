@@ -1,13 +1,13 @@
 // 進入點:狀態機(title → select → play ⇄ paused → result)、遊戲迴圈、鏡頭。
-import * as THREE from './three.min.js?v=5';
-import { createWorld } from './world.js?v=5';
-import { makePlane, setThrottle } from './models.js?v=5';
-import { FX, Ribbon } from './fx.js?v=5';
-import { Input } from './input.js?v=5';
-import { Sfx } from './audio.js?v=5';
-import { Hud, fmtTime } from './hud.js?v=5';
-import { Player, Enemy, Weapons } from './entities.js?v=5';
-import { AIRCRAFT, WAVES, pickLockTarget, stepLock, scoreRun } from './logic.js?v=5';
+import * as THREE from './three.min.js?v=6';
+import { createWorld } from './world.js?v=6';
+import { makePlane, setThrottle } from './models.js?v=6';
+import { FX, Ribbon } from './fx.js?v=6';
+import { Input } from './input.js?v=6';
+import { Sfx } from './audio.js?v=6';
+import { Hud, fmtTime } from './hud.js?v=6';
+import { Player, Enemy, Weapons } from './entities.js?v=6';
+import { AIRCRAFT, WAVES, pickLockTarget, stepLock, scoreRun } from './logic.js?v=6';
 
 const $ = (id) => document.getElementById(id);
 const DEBUG = new URLSearchParams(location.search).has('debug');
@@ -43,9 +43,8 @@ const input = new Input(canvas);
 const weapons = new Weapons(scene, fx, sfx);
 
 // ---------- 設定 ----------
-const settings = { ctrl: 'touch', invert: false, sound: true, plane: 'f16v' };
+const settings = { invert: false, sound: true, plane: 'f16v' };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(STORE) || '{}')); } catch { /* 忽略 */ }
-if (settings.ctrl === 'tilt') settings.ctrl = 'touch'; // 傾斜每次都要重新授權
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(settings)); } catch { /* 忽略 */ } };
 input.invert = settings.invert;
 sfx.setOn(settings.sound);
@@ -117,24 +116,6 @@ function pickPlane(id) {
   setShowcase(id);
 }
 
-function syncCtrlButtons() {
-  for (const b of document.querySelectorAll('[data-ctrl]')) b.setAttribute('aria-checked', String(b.dataset.ctrl === settings.ctrl));
-}
-
-async function chooseCtrl(mode) {
-  if (mode === 'tilt') {
-    const r = await input.enableTilt();
-    if (r === 'denied') { toast('沒有取得感測器權限,改用觸控操作。要用傾斜請重新整理後按「允許」', 4); mode = 'touch'; }
-    else if (r === 'nosensor') { toast('這台裝置讀不到傾斜感測器,改用觸控操作', 3); mode = 'touch'; }
-    else toast('傾斜操控:開局時的握持角度就是水平,左右像方向盤', 3.5);
-  } else input.disableTilt();
-  settings.ctrl = mode;
-  input.setMode(mode);
-  syncCtrlButtons();
-}
-
-for (const b of document.querySelectorAll('[data-ctrl]')) b.addEventListener('click', () => { sfx.unlock(); chooseCtrl(b.dataset.ctrl); });
-
 let toastT = null;
 function toast(msg, secs = 2.5) {
   const t = $('rotateHint');
@@ -170,7 +151,6 @@ function startGame(id = settings.plane) {
   hud.banner('起飛!準備接敵', 2);
   after(2.2, () => nextWave());
   if (innerHeight > innerWidth && !G.rotHinted) { G.rotHinted = true; toast('橫放手機視野更大', 3); }
-  else if (settings.ctrl === 'tilt') toast('以現在的握持角度為水平,姿勢跑掉可按左下「重設水平」', 3);
   G.perf = { t: 0, frames: 0, checked: 0 };
 }
 
@@ -294,7 +274,7 @@ function updatePlay(dt) {
       if (p.missiles > 0 && p.mslCd <= 0) {
         weapons.fireMissile(p, G.lock.locked ? G.lockTarget : null, 'p');
         p.missiles--; p.mslCd = 0.45;
-      } else if (p.missiles <= 0) hud.banner('飛彈用完了', 1);
+      } else if (p.missiles <= 0) hud.banner('飛彈用完了 · 清除這一波可補 2 枚', 1.6);
     }
     sfx.setEngine(1, p.boosting);
   }
@@ -319,9 +299,10 @@ function updatePlay(dt) {
       hud.banner('任務完成', 2.5);
       after(2.5, () => finish(true));
     } else {
-      p.missiles = Math.min(p.def.missiles, p.missiles + 2);
+      const got = Math.min(p.def.missiles, p.missiles + 2) - p.missiles;
+      p.missiles += got;
       p.hp = Math.min(p.maxHp, p.hp + 30);
-      hud.banner(`${WAVES[G.wave].label} 清除 · 補給飛彈`, 2.5);
+      hud.banner(`${WAVES[G.wave].label} 清除 · 補給:飛彈 +${got}、機體 +30`, 3);
       after(3, () => nextWave());
     }
   }
@@ -422,7 +403,6 @@ window.addEventListener('orientationchange', () => setTimeout(resize, 200));
 function pause() {
   if (G.state !== 'play' || !G.player.alive) return;
   G.state = 'paused'; input.enabled = false; input.reset(); sfx.setEngine(0, false);
-  syncCtrlButtons();
   setScreen('pause'); $('btnResume').focus();
 }
 function resume() {
@@ -434,7 +414,7 @@ function toSelect() {
   clearBattle();
   sfx.stopEngine();
   $('hud').classList.add('hidden');
-  G.state = 'select'; setShowcase(settings.plane); renderCards(); syncCtrlButtons();
+  G.state = 'select'; setShowcase(settings.plane); renderCards();
   setScreen('select');
 }
 
@@ -456,7 +436,6 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // ---------- 啟動 ----------
 resize();
-input.setMode('touch');
 renderCards();
 setShowcase(settings.plane);
 G.state = 'title';

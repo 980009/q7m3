@@ -1,8 +1,8 @@
 // 玩家、敵機 AI、機砲與飛彈。
-import * as THREE from './three.min.js?v=5';
-import { makePlane, setThrottle, makeMissile } from './models.js?v=5';
-import { terrainHeight } from './world.js?v=5';
-import { AIRCRAFT } from './logic.js?v=5';
+import * as THREE from './three.min.js?v=6';
+import { makePlane, setThrottle, makeMissile } from './models.js?v=6';
+import { terrainHeight } from './world.js?v=6';
+import { AIRCRAFT } from './logic.js?v=6';
 
 const V = THREE.Vector3;
 const Z = new V(0, 0, 1);
@@ -121,13 +121,13 @@ export class Enemy extends Plane {
     super(scene, boss ? 'su35' : 'bandit');
     this.boss = boss;
     this.label = boss ? 'SU-35' : '敵機';
-    this.hp = this.maxHp = boss ? 60 : 8;
-    this.baseSpeed = boss ? 152 : cfg.fast ? 138 : 118;
+    this.hp = this.maxHp = boss ? 34 : 8;
+    this.baseSpeed = boss ? 145 : cfg.fast ? 130 : 112;
     this.speed = this.baseSpeed;
-    this.turn = boss ? 0.95 : cfg.fast ? 0.82 : 0.68;
-    this.skill = boss ? 1 : cfg.fast ? 0.8 : 0.55;
-    this.gunCd = 1.5 + Math.random() * 2; this.burst = 0; this.shotAcc = 0;
-    this.mslCd = 6; this.flares = boss ? 4 : 0;
+    this.turn = boss ? 0.8 : cfg.fast ? 0.68 : 0.56;
+    this.skill = boss ? 0.8 : cfg.fast ? 0.6 : 0.4;
+    this.gunCd = 3 + Math.random() * 2; this.burst = 0; this.shotAcc = 0;
+    this.mslCd = 12; this.flares = boss ? 2 : 0;
     this.evade = 0; this.evadeDir = new V();
   }
 
@@ -170,20 +170,20 @@ export class Enemy extends Plane {
     if (!player.alive) return;
     // 機砲:對準且夠近才開火,一次連發
     this.gunCd -= dt;
-    if (this.gunCd <= 0 && dist < 850 && aspect > Math.cos(0.12)) {
-      this.burst = 0.35 + 0.35 * this.skill;
-      this.gunCd = 2.4 - this.skill;
+    if (this.gunCd <= 0 && dist < 700 && aspect > Math.cos(0.09)) {
+      this.burst = 0.3 + 0.3 * this.skill;
+      this.gunCd = 3.4 - this.skill;
     }
     if (this.burst > 0) {
       this.burst -= dt; this.shotAcc += dt;
-      while (this.shotAcc > 0.11) { this.shotAcc -= 0.11; weapons.fireBullet(this, 'e', 0.05 * (1.35 - this.skill)); }
+      while (this.shotAcc > 0.11) { this.shotAcc -= 0.11; weapons.fireBullet(this, 'e', 0.08 * (1.5 - this.skill)); }
     }
     // SU-35:追蹤飛彈
     if (this.boss) {
       this.mslCd -= dt;
       if (this.mslCd <= 0 && dist < 2600 && aspect > 0.6) {
         weapons.fireMissile(this, player, 'e');
-        this.mslCd = 9 + Math.random() * 3;
+        this.mslCd = 14 + Math.random() * 4;
       }
     }
   }
@@ -256,7 +256,7 @@ export class Weapons {
         }
       } else if (player.alive && segmentHits(b.prev, b.pos, player.pos, 8)) {
         b.on = false; this.fx.tracer.kill(b.pi); this.fx.hit(b.pos);
-        ev.playerHit(2);
+        ev.playerHit(1.5);
       }
     }
 
@@ -282,7 +282,7 @@ export class Weapons {
         }
         if (dist < (m.team === 'p' ? 24 : 16)) {
           this.detonate(m);
-          if (m.team === 'p') ev.enemyHit(tgt, 10, true); else ev.playerHit(18);
+          if (m.team === 'p') ev.enemyHit(tgt, 10, true); else ev.playerHit(14);
           continue;
         }
       }
