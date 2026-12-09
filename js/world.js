@@ -1,6 +1,6 @@
 // 黃昏的中央山脈峽谷:蜿蜒河谷、兩側山壁、夕陽天空、暖色霧、林木、雲。
 // terrainHeight 同時供碰撞、生成位置與 AI 閃避使用。
-import * as THREE from './three.min.js?v=7';
+import * as THREE from './three.min.js?v=8';
 
 // 太陽在左前方低空(玩家開局朝 +z 飛);不放正前方,敵機才不會整場逆光成黑影。
 export const SUN_DIR = new THREE.Vector3(-0.75, 0.16, 0.64).normalize();
@@ -46,7 +46,7 @@ export function terrainHeight(x, z) {
   const floor = 70 + 45 * fbm(x / 800, z / 800, 3);
   const peaks = 520 + 1250 * ridged(x / 2400 + 7, z / 2400);     // 山體
   const wall = smooth(half * 0.55, half * 2.1, d);               // 谷底 → 山壁
-  let h = floor + (peaks - floor) * wall + 70 * fbm(x / 260, z / 260, 2) * wall;
+  let h = floor + (peaks - floor) * wall + 70 * fbm(x / 260, z / 260, 2) * wall + 22 * fbm(x / 95, z / 95, 2) * (0.25 + wall);
   if (d < 95) h = Math.min(h, WORLD.river - 10 + d * 0.25);       // 河道
   return h;
 }
@@ -73,38 +73,87 @@ function makeSky() {
   return sky;
 }
 
-function makeTerrain() {
-  const S = WORLD.size; const N = 210;
-  const geo = new THREE.PlaneGeometry(S, S, N, N);
+// 地表細節貼圖:斑塊 + 細顆粒,以世界座標重複,近看不再是一整片純色。
+function detailTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#e6e6e6'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 260; i++) {
+    const v = 190 + Math.random() * 65 | 0; const r = 6 + Math.random() * 26;
+    g.fillStyle = `rgba(${v},${v},${v},0.35)`;
+    g.beginPath(); g.ellipse(Math.random() * 256, Math.random() * 256, r, r * (0.4 + Math.random() * 0.6), Math.random() * 3, 0, Math.PI * 2); g.fill();
+  }
+  const img = g.getImageData(0, 0, 256, 256);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const n = (Math.random() - 0.5) * 34;
+    img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n;
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+const meadow = new THREE.Color(0x7d8f45); const forest = new THREE.Color(0x3b5a33); const moss = new THREE.Color(0x56703a);
+const rock = new THREE.Color(0x7d6a5c); const crag = new THREE.Color(0xb59f88); const bank = new THREE.Color(0x9a8a6a);
+function groundColor(c, x, y, z, slope) {
+  const v = hash(x * 0.013, z * 0.013) * 0.1 + noise(x / 400, z / 400) * 0.1;
+  if (y < WORLD.river + 10) c.copy(bank);
+  else if (slope > 0.8) c.copy(rock).lerp(crag, Math.min(1, Math.max(0, (y - 500) / 900)));
+  else if (slope > 0.55) c.copy(moss).lerp(rock, (slope - 0.55) / 0.25);
+  else if (y < 260 && slope < 0.3) c.copy(meadow).lerp(moss, noise(x / 300, z / 300) * 0.6);
+  else c.copy(forest).lerp(rock, Math.min(1, Math.max(0, (y - 900) / 600) + slope * 0.25));
+  c.offsetHSL(0, 0, v - 0.08);
+}
+
+// 一塊地形網格。cell 越小越精細;hole 內的頂點壓低,讓位給高解析度的內圈。
+function terrainPatch(x0, z0, w, d, cell, mat, hole) {
+  const nx = Math.round(w / cell); const nz = Math.round(d / cell);
+  const geo = new THREE.PlaneGeometry(w, d, nx, nz);
   geo.rotateX(-Math.PI / 2);
+  geo.translate(x0 + w / 2, 0, z0 + d / 2);
   const pos = geo.attributes.position;
+  const H = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) H[i] = terrainHeight(pos.getX(i), pos.getZ(i));
   const colors = new Float32Array(pos.count * 3);
+  const uv = geo.attributes.uv;
   const c = new THREE.Color();
-  const meadow = new THREE.Color(0x7d8f45); const forest = new THREE.Color(0x3b5a33);
-  const rock = new THREE.Color(0x7d6a5c); const crag = new THREE.Color(0xb59f88); const bank = new THREE.Color(0x9a8a6a);
-  const e = S / N;
+  const row = nx + 1;
   for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i); const z = pos.getZ(i);
-    const y = terrainHeight(x, z);
+    const x = pos.getX(i); const z = pos.getZ(i); let y = H[i];
+    const ix = i % row; const iz = (i / row) | 0;
+    const hx = H[iz * row + Math.min(nx, ix + 1)] - H[iz * row + Math.max(0, ix - 1)];
+    const hz = H[Math.min(nz, iz + 1) * row + ix] - H[Math.max(0, iz - 1) * row + ix];
+    const slope = Math.hypot(hx, hz) / (2 * cell);
+    groundColor(c, x, y, z, slope);
+    if (hole && x > hole.x0 + cell && x < hole.x1 - cell && z > hole.z0 + cell && z < hole.z1 - cell) y -= 60;
     pos.setY(i, y);
-    const slope = Math.hypot(terrainHeight(x + e, z) - y, terrainHeight(x, z + e) - y) / e;
-    const v = hash(x * 0.01, z * 0.01) * 0.12;
-    if (y < WORLD.river + 8) c.copy(bank);
-    else if (slope > 0.75) c.copy(rock).lerp(crag, Math.min(1, (y - 600) / 900));
-    else if (y < 260 && slope < 0.3) c.copy(meadow);
-    else c.copy(forest).lerp(rock, Math.min(1, Math.max(0, (y - 900) / 600) + slope * 0.3));
-    c.offsetHSL(0, 0, v - 0.06);
+    uv.setXY(i, x / 70, z / 70);
     colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   return new THREE.Mesh(geo, mat);
+}
+
+// 內圈:沿河谷的高解析度地形(約 50 公尺一格);外圈:大範圍的遠景山脈。
+export const INNER = { x0: -4800, x1: 4800, z0: -12500, z1: 12500 };
+function makeTerrain() {
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: detailTexture() });
+  const g = new THREE.Group();
+  const I = INNER;
+  g.add(terrainPatch(I.x0, I.z0, I.x1 - I.x0, I.z1 - I.z0, 60, mat, null));
+  const S = WORLD.size;
+  g.add(terrainPatch(-S / 2, -S / 2, S, S, 160, mat, I));
+  return g;
 }
 
 // 沿河谷中心線的一條水面帶,反射夕陽。
 function makeRiver() {
-  const L = WORLD.size; const N = 400; const W = 120;
+  const L = WORLD.size; const N = 1200; const W = 110;
   const verts = []; const idx = [];
   for (let i = 0; i <= N; i++) {
     const z = -L / 2 + (L * i) / N;
@@ -116,41 +165,87 @@ function makeRiver() {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
   geo.setIndex(idx);
   geo.computeVertexNormals();
-  const mat = new THREE.MeshPhongMaterial({ color: 0x2a4a63, specular: 0xffc58a, shininess: 90, emissive: 0x1a2232 });
+  const mat = new THREE.MeshPhongMaterial({ color: 0x46667e, specular: 0xffc58a, shininess: 90, emissive: 0x2a3042 });
   return new THREE.Mesh(geo, mat);
 }
 
-// 林木:低多邊形針葉樹,放在緩坡與中低海拔,貼地飛時提供速度參考。
-function makeTrees() {
-  const geo = new THREE.ConeGeometry(1, 1, 5);
-  geo.translate(0, 0.5, 0);
-  const mat = new THREE.MeshLambertMaterial({ color: 0x2c4a2e, flatShading: true });
-  const COUNT = 2600;
-  const mesh = new THREE.InstancedMesh(geo, mat, COUNT);
+// 把幾個非索引幾何合併成一個(樹冠分層用)。
+function mergeGeos(list) {
+  const geos = list.map((g) => (g.index ? g.toNonIndexed() : g));
+  let n = 0; for (const g of geos) n += g.attributes.position.count;
+  const pos = new Float32Array(n * 3); const nor = new Float32Array(n * 3);
+  let o = 0;
+  for (const g of geos) { pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); o += g.attributes.position.count; }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  return out;
+}
+
+function scatter(mesh, count, pick, seed) {
   const m = new THREE.Matrix4(); const q = new THREE.Quaternion(); const s = new THREE.Vector3(); const p = new THREE.Vector3();
-  let seed = 11;
+  const col = new THREE.Color();
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   let n = 0;
-  for (let tries = 0; n < COUNT && tries < COUNT * 8; tries++) {
-    const z = (rnd() - 0.5) * 22000;
-    const x = pathX(z) + (rnd() - 0.5) * 5200;
+  for (let tries = 0; n < count && tries < count * 10; tries++) {
+    const z = INNER.z0 + rnd() * (INNER.z1 - INNER.z0);
+    const x = pathX(z) + (rnd() - 0.5) * 7000;
+    if (x < INNER.x0 || x > INNER.x1) continue;
     const y = terrainHeight(x, z);
-    if (y < WORLD.river + 20 || y > 1150) continue;
-    const slope = Math.abs(terrainHeight(x + 40, z) - y) / 40;
-    if (slope > 0.6) continue;
-    const k = 0.7 + rnd() * 0.8;
-    p.set(x, y - 3, z); s.set(13 * k, 42 * k, 13 * k);
-    q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rnd() * 6);
+    const slope = Math.hypot(terrainHeight(x + 30, z) - y, terrainHeight(x, z + 30) - y) / 30;
+    const r = pick(x, y, z, slope, rnd, col);
+    if (!r) continue;
+    p.set(x, y + r.dy, z); s.set(r.w, r.h, r.w);
+    q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rnd() * 6.28);
+    if (r.tilt) q.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd() - 0.5, 0, rnd() - 0.5)));
     m.compose(p, q, s);
-    mesh.setMatrixAt(n++, m);
+    mesh.setMatrixAt(n, m); mesh.setColorAt(n, col);
+    n++;
   }
   mesh.count = n;
   return mesh;
 }
 
+// 針葉樹:三層樹冠 + 樹幹;闊葉樹:圓樹冠;岩石:不規則多面體。顏色逐棵略有差異。
+function makeFlora() {
+  const g = new THREE.Group();
+  const layers = [];
+  for (const [r, h, y] of [[1, 0.5, 0.3], [0.78, 0.45, 0.55], [0.52, 0.42, 0.78]]) {
+    const c = new THREE.ConeGeometry(r, h, 7, 1, true); c.translate(0, y, 0); layers.push(c);
+  }
+  const trunk = new THREE.CylinderGeometry(0.08, 0.1, 0.32, 5, 1, true); trunk.translate(0, 0.16, 0); layers.push(trunk);
+  const pine = new THREE.InstancedMesh(mergeGeos(layers), new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }), 5500);
+  g.add(scatter(pine, 5500, (x, y, z, slope, rnd, col) => {
+    if (y < WORLD.river + 25 || y > 1250 || slope > 0.62) return null;
+    if (noise(x / 700, z / 700) < 0.32) return null; // 成片的林子,中間留空地
+    const k = 0.7 + rnd() * 0.8;
+    col.setHSL(0.3 + rnd() * 0.06, 0.35 + rnd() * 0.15, 0.17 + rnd() * 0.08);
+    return { w: 12 * k, h: 44 * k, dy: -2 };
+  }, 11));
+
+  const leafy = new THREE.InstancedMesh(mergeGeos([new THREE.IcosahedronGeometry(1, 0).translate(0, 1.1, 0), new THREE.CylinderGeometry(0.12, 0.16, 0.7, 5, 1, true).translate(0, 0.35, 0)]),
+    new THREE.MeshLambertMaterial({ color: 0xffffff }), 2200);
+  g.add(scatter(leafy, 2200, (x, y, z, slope, rnd, col) => {
+    if (y < WORLD.river + 12 || y > 420 || slope > 0.4) return null;
+    const k = 0.7 + rnd() * 0.7;
+    col.setHSL(0.2 + rnd() * 0.08, 0.4, 0.22 + rnd() * 0.1);
+    return { w: 11 * k, h: 12 * k, dy: -1 };
+  }, 29));
+
+  const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), 1400);
+  g.add(scatter(rocks, 1400, (x, y, z, slope, rnd, col) => {
+    const nearRiver = Math.abs(x - pathX(z)) < 260;
+    if (!(slope > 0.7 || (nearRiver && rnd() < 0.5))) return null;
+    const k = nearRiver ? 4 + rnd() * 6 : 8 + rnd() * 22;
+    col.setHSL(0.07, 0.12, 0.34 + rnd() * 0.18);
+    return { w: k, h: k * (0.5 + rnd() * 0.5), dy: 0, tilt: true };
+  }, 41));
+  return g;
+}
+
 function makeClouds() {
   const geo = new THREE.IcosahedronGeometry(1, 1);
-  const mat = new THREE.MeshLambertMaterial({ color: 0xffe3cf, emissive: 0xd98f78, emissiveIntensity: 0.55, flatShading: true });
+  const mat = new THREE.MeshLambertMaterial({ color: 0xffe3cf, emissive: 0xd98f78, emissiveIntensity: 0.55 });
   const COUNT = 170;
   const mesh = new THREE.InstancedMesh(geo, mat, COUNT);
   const m = new THREE.Matrix4(); const q = new THREE.Quaternion(); const s = new THREE.Vector3(); const p = new THREE.Vector3();
@@ -187,7 +282,7 @@ export function createWorld(scene) {
 
   scene.add(makeTerrain());
   scene.add(makeRiver());
-  scene.add(makeTrees());
+  scene.add(makeFlora());
   scene.add(makeClouds());
 
   return {

@@ -1,5 +1,5 @@
 // 觸控浮動搖桿、按鈕、鍵盤。輸出 x(右正)、y(上正)、gun、boost、missile(單次)。
-import { joystick } from './logic.js?v=7';
+import { joystick } from './logic.js?v=8';
 
 export class Input {
   constructor(layer) {

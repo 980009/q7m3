@@ -71,6 +71,8 @@ export function stepLock(state, targetIndex, dt) {
 export const LOW_ALT = 300;
 export const RADAR_ALT = 1800;
 export const LOW_BONUS = 50;
+export const RESUPPLY = 4;      // 每清除一波補給的飛彈數(不超過起始數量)
+export const SPAWN_DIST = 4200; // 敵機出現在前方的距離(公尺),進場時間較長
 
 // 評等只看基本分,低空加分不影響門檻。
 export function scoreRun({ kills, bossKilled, hp, maxHp, seconds, won, lowKills = 0 }) {

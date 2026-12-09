@@ -1,13 +1,13 @@
 // 進入點:狀態機(title → select → play ⇄ paused → result)、遊戲迴圈、鏡頭。
-import * as THREE from './three.min.js?v=7';
-import { createWorld, terrainHeight, pathX, SUN_DIR } from './world.js?v=7';
-import { makePlane, setThrottle } from './models.js?v=7';
-import { FX, Ribbon } from './fx.js?v=7';
-import { Input } from './input.js?v=7';
-import { Sfx } from './audio.js?v=7';
-import { Hud, fmtTime } from './hud.js?v=7';
-import { Player, Enemy, Weapons } from './entities.js?v=7';
-import { AIRCRAFT, WAVES, pickLockTarget, stepLock, scoreRun, LOW_ALT, RADAR_ALT, LOW_BONUS } from './logic.js?v=7';
+import * as THREE from './three.min.js?v=8';
+import { createWorld, terrainHeight, pathX, SUN_DIR } from './world.js?v=8';
+import { makePlane, setThrottle } from './models.js?v=8';
+import { FX, Ribbon } from './fx.js?v=8';
+import { Input } from './input.js?v=8';
+import { Sfx } from './audio.js?v=8';
+import { Hud, fmtTime } from './hud.js?v=8';
+import { Player, Enemy, Weapons } from './entities.js?v=8';
+import { AIRCRAFT, WAVES, pickLockTarget, stepLock, scoreRun, LOW_ALT, RADAR_ALT, LOW_BONUS, RESUPPLY, SPAWN_DIST } from './logic.js?v=8';
 
 const $ = (id) => document.getElementById(id);
 const DEBUG = new URLSearchParams(location.search).has('debug');
@@ -25,7 +25,7 @@ function fail(msg) {
 const canvas = $('scene');
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: !TOUCH, powerPreference: 'high-performance' });
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 } catch (err) {
   fail();
   throw err;
@@ -173,10 +173,10 @@ function nextWave() {
   w.enemies.forEach((cfg, i) => {
     const e = new Enemy(scene, cfg);
     const off = (i - (w.enemies.length - 1) / 2) * 260;
-    const pos = new THREE.Vector3().copy(p.pos).addScaledVector(ahead, 2300 + Math.random() * 300).addScaledVector(side, off);
+    const pos = new THREE.Vector3().copy(p.pos).addScaledVector(ahead, SPAWN_DIST + Math.random() * 400).addScaledVector(side, off);
     // 正前方是山就改到河谷裡,敵機都在谷中低空出現
     if (terrainHeight(pos.x, pos.z) > 450) {
-      pos.z = p.pos.z + (ahead.z >= 0 ? 1 : -1) * (2400 + Math.random() * 300);
+      pos.z = p.pos.z + (ahead.z >= 0 ? 1 : -1) * (SPAWN_DIST + Math.random() * 400);
       pos.x = pathX(pos.z) + off;
     }
     pos.y = terrainHeight(pos.x, pos.z) + 260 + Math.random() * 160;
@@ -297,7 +297,7 @@ function updatePlay(dt) {
       if (p.missiles > 0 && p.mslCd <= 0) {
         weapons.fireMissile(p, G.lock.locked ? G.lockTarget : null, 'p');
         p.missiles--; p.mslCd = 0.45;
-      } else if (p.missiles <= 0) hud.banner('飛彈用完了 · 清除這一波可補 2 枚', 1.6);
+      } else if (p.missiles <= 0) hud.banner('飛彈用完了 · 清除這一波可補 4 枚', 1.6);
     }
     sfx.setEngine(1, p.boosting);
   }
@@ -323,11 +323,11 @@ function updatePlay(dt) {
       hud.banner('任務完成', 2.5);
       after(2.5, () => finish(true));
     } else {
-      const got = Math.min(p.def.missiles, p.missiles + 2) - p.missiles;
+      const got = Math.min(p.def.missiles, p.missiles + RESUPPLY) - p.missiles;
       p.missiles += got;
       p.hp = Math.min(p.maxHp, p.hp + 30);
       hud.banner(`${WAVES[G.wave].label} 清除 · 補給:飛彈 +${got}、機體 +30`, 3);
-      after(3, () => nextWave());
+      after(5, () => nextWave());
     }
   }
 
