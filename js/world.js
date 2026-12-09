@@ -204,6 +204,28 @@ function terrainPatch(x0, z0, w, d, cell, mat, hole) {
 export const INNER = { x0: -4800, x1: 4800, z0: -12500, z1: 12500 };
 function makeTerrain() {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: detailTexture(), normalMap: normalTexture(1.2, 3), normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.96, metalness: 0, envMapIntensity: 0.12 });
+  // 谷底平地畫成一格格的田:稻田、菜田、翻過的土,田埂是深色細線,田裡有犁溝。用世界座標在 shader 裡算,不增加面數。
+  mat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    {
+      vec3 wp = vFogWorld;
+      float rx = 900.0 * sin(wp.z / 2600.0) + 380.0 * sin(wp.z / 1150.0 + 1.3);
+      float dr = abs(wp.x - rx);
+      vec3 fn = normalize(cross(dFdx(wp), dFdy(wp)));
+      float farm = smoothstep(0.93, 0.98, abs(fn.y)) * smoothstep(125.0, 170.0, dr) * (1.0 - smoothstep(520.0, 650.0, dr)) * (1.0 - smoothstep(170.0, 215.0, wp.y));
+      if (farm > 0.01) {
+        vec2 sz = vec2(90.0, 140.0);
+        vec2 q = vec2(wp.x - rx, wp.z) / sz;
+        vec2 cell = floor(q); vec2 f = fract(q);
+        float h = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+        vec3 fc = h < 0.3 ? vec3(0.36, 0.27, 0.07) : h < 0.55 ? vec3(0.13, 0.2, 0.04) : h < 0.75 ? vec3(0.2, 0.12, 0.07) : vec3(0.24, 0.27, 0.07);
+        fc *= 0.88 + 0.12 * sin((h > 0.5 ? f.x * sz.x : f.y * sz.y) * 1.3);
+        float edge = min(min(f.x, 1.0 - f.x) * sz.x, min(f.y, 1.0 - f.y) * sz.y);
+        fc = mix(vec3(0.05, 0.07, 0.025), fc, smoothstep(1.5, 4.5, edge));
+        diffuseColor.rgb = mix(diffuseColor.rgb, fc, farm);
+      }
+    }`);
+  };
   const g = new THREE.Group();
   const I = INNER;
   g.add(terrainPatch(I.x0, I.z0, I.x1 - I.x0, I.z1 - I.z0, 60, mat, null));
@@ -271,6 +293,136 @@ function scatter(mesh, count, pick, seed) {
   return mesh;
 }
 
+// 地形網格上的實際高度(依網格三角形內插),道路和房屋貼著畫出來的地面,不會浮空或埋進去。
+function meshHeight(x, z) {
+  const I = INNER; const nx = Math.round((I.x1 - I.x0) / 60); const nz = Math.round((I.z1 - I.z0) / 60);
+  const cw = (I.x1 - I.x0) / nx; const cd = (I.z1 - I.z0) / nz;
+  const gx = (x - I.x0) / cw; const gz = (z - I.z0) / cd;
+  const ix = Math.min(nx - 1, Math.max(0, Math.floor(gx))); const iz = Math.min(nz - 1, Math.max(0, Math.floor(gz)));
+  const fx = gx - ix; const fz = gz - iz;
+  const X0 = I.x0 + ix * cw; const Z0 = I.z0 + iz * cd;
+  const ha = terrainHeight(X0, Z0); const hb = terrainHeight(X0, Z0 + cd); const hd = terrainHeight(X0 + cw, Z0);
+  if (fx + fz <= 1) return ha + (hd - ha) * fx + (hb - ha) * fz;
+  const hc = terrainHeight(X0 + cw, Z0 + cd);
+  return hc + (hb - hc) * (1 - fx) + (hd - hc) * (1 - fz);
+}
+
+// 道路沿河谷,在河的一側跑,每隔一段換邊,換邊處架橋過河。
+const ROAD_OFF = 240;
+const roadOffset = (z) => ROAD_OFF * Math.max(-1, Math.min(1, Math.sin(z / 1700) * 3));
+const roadX = (z) => pathX(z) + roadOffset(z);
+// 每座橋的橋面高度:取兩岸路面的最高點再高一點,橋面平平地跨過河道
+const deckCache = new Map();
+function deckHeight(z) {
+  const k = Math.round(z / (1700 * Math.PI));
+  if (!deckCache.has(k)) {
+    const zc = k * 1700 * Math.PI; let h = WORLD.river + 16;
+    for (let zz = zc - 800; zz <= zc + 800; zz += 8) {
+      const x = roadX(zz); const d = Math.abs(x - pathX(zz));
+      if (d > 95 && d < 150) h = Math.max(h, meshHeight(x, zz));
+    }
+    deckCache.set(k, h + 3);
+  }
+  return deckCache.get(k);
+}
+
+function makeRoad() {
+  const W = 7; const step = 15;
+  const z0 = INNER.z0 + 200; const z1 = INNER.z1 - 200; const N = Math.floor((z1 - z0) / step);
+  const pos = []; const col = []; const idx = [];
+  const asphalt = [0.05, 0.048, 0.05]; const verge = [0.16, 0.13, 0.1];
+  for (let i = 0; i <= N; i++) {
+    const z = z0 + i * step; const x = roadX(z);
+    const dx = (roadX(z + 1) - roadX(z - 1)) / 2; const l = Math.hypot(dx, 1);
+    const px = 1 / l; const pz = -dx / l;           // 垂直道路方向
+    for (const [k, c] of [[-1.35, verge], [-1, asphalt], [1, asphalt], [1.35, verge]]) {
+      const vx = x + px * W * k; const vz = z + pz * W * k;
+      const y = Math.max(meshHeight(vx, vz), Math.abs(vx - pathX(vz)) < 140 ? deckHeight(vz) : -1e9) + 1.2;
+      pos.push(vx, y, vz); col.push(...c);
+    }
+    if (i < N) for (let j = 0; j < 3; j++) { const a = i * 4 + j; idx.push(a, a + 4, a + 1, a + 1, a + 4, a + 5); }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setIndex(idx); geo.computeVertexNormals();
+  const road = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+
+  // 橋:道路跨河段的橋面、護欄、橋墩
+  const g = new THREE.Group(); g.add(road);
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const parts = []; const o = new THREE.Object3D();
+  const put = (x, y, z, sx, sy, sz, yaw) => { o.position.set(x, y, z); o.rotation.set(0, yaw, 0); o.scale.set(sx, sy, sz); o.updateMatrix(); parts.push(o.matrix.clone()); };
+  for (let z = z0; z < z1; z += 10) {
+    const x = roadX(z);
+    if (Math.abs(x - pathX(z)) > 130) continue;
+    const yaw = Math.atan2(roadX(z + 1) - roadX(z - 1), 2);
+    const DECK = deckHeight(z);
+    put(x, DECK - 1.5, z, 18, 3, 10.5, yaw);                       // 橋面
+    const nx = Math.cos(yaw); const nz = -Math.sin(yaw);
+    put(x + nx * 9, DECK + 1.6, z + nz * 9, 0.6, 1.6, 10.5, yaw);   // 護欄
+    put(x - nx * 9, DECK + 1.6, z - nz * 9, 0.6, 1.6, 10.5, yaw);
+    if (Math.round(z / 10) % 4 === 0) put(x, (DECK + WORLD.river - 20) / 2, z, 5, DECK - WORLD.river + 20, 5, yaw); // 橋墩
+  }
+  const bridge = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({ color: 0x8a8278, roughness: 0.85, metalness: 0.1 }), parts.length);
+  parts.forEach((m, i) => bridge.setMatrixAt(i, m));
+  g.add(bridge);
+  return g;
+}
+
+// 村落:沿路的房舍,白牆、紅瓦或灰瓦,窗戶亮著暖色燈光(HDR 亮度,後製泛光會讓它發亮)。
+function makeVillages() {
+  const g = new THREE.Group();
+  // 房子:牆 + 兩片斜屋頂,頂點色分出牆與屋頂
+  const wall = new THREE.BoxGeometry(1, 0.62, 1).toNonIndexed(); wall.translate(0, 0.31, 0);
+  const roofL = new THREE.BoxGeometry(0.62, 0.05, 1.1).toNonIndexed(); roofL.rotateZ(0.55); roofL.translate(-0.25, 0.78, 0);
+  const roofR = new THREE.BoxGeometry(0.62, 0.05, 1.1).toNonIndexed(); roofR.rotateZ(-0.55); roofR.translate(0.25, 0.78, 0);
+  const gable = new THREE.BufferGeometry();
+  gable.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0.62, 0.5, 0.5, 0.62, 0.5, 0, 0.92, 0.5, 0.5, 0.62, -0.5, -0.5, 0.62, -0.5, 0, 0.92, -0.5], 3));
+  gable.computeVertexNormals();
+  const parts = [[wall, [0.85, 0.8, 0.72]], [gable, [0.85, 0.8, 0.72]], [roofL, [0.32, 0.1, 0.07]], [roofR, [0.32, 0.1, 0.07]]];
+  const merged = mergeGeos(parts.map((p) => p[0]));
+  const cols = []; for (const [geo, c] of parts) for (let i = 0; i < geo.attributes.position.count; i++) cols.push(...c);
+  merged.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  const MAXH = 420;
+  const houses = new THREE.InstancedMesh(merged, new THREE.MeshLambertMaterial({ vertexColors: true }), MAXH);
+  const win = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 2.6, 0.9), side: THREE.DoubleSide }), MAXH * 2);
+  const o = new THREE.Object3D(); const w = new THREE.Object3D(); const c = new THREE.Color();
+  let seed = 91; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  let n = 0; let nw = 0;
+  const centers = [-10800, -8200, -6900, -3900, -1400, 1900, 4300, 6600, 9300, 11200];
+  for (const cz of centers) {
+    const count = 22 + Math.floor(rnd() * 22);
+    for (let k = 0, tries = 0; k < count && tries < count * 6 && n < MAXH; tries++) {
+      const z = cz + (rnd() - 0.5) * 700;
+      const side = Math.sign(roadOffset(z)) || 1;
+      const x = roadX(z) + side * (22 + rnd() * 160) * (rnd() < 0.8 ? 1 : -0.5);
+      if (Math.abs(x - pathX(z)) < 140 || Math.abs(x - roadX(z)) < 16) continue;
+      const y = meshHeight(x, z);
+      const sl = Math.hypot(meshHeight(x + 12, z) - y, meshHeight(x, z + 12) - y) / 12;
+      if (sl > 0.18 || y > 260) continue;
+      const sx = 9 + rnd() * 8; const sz = 13 + rnd() * 12; const sy = 9 + rnd() * 5;
+      const yaw = Math.atan2(roadX(z + 1) - roadX(z - 1), 2) + (rnd() < 0.7 ? 0 : Math.PI / 2) + (rnd() - 0.5) * 0.2;
+      o.position.set(x, y - 1, z); o.rotation.set(0, yaw, 0); o.scale.set(sx, sy, sz); o.updateMatrix();
+      houses.setMatrixAt(n, o.matrix);
+      const tone = rnd(); c.setRGB(0.9 + tone * 0.1, 0.88 + tone * 0.1, 0.85 + tone * 0.08);
+      if (rnd() < 0.35) c.setRGB(0.75, 0.8, 0.9);      // 灰藍瓦
+      houses.setColorAt(n, c);
+      n++; k++;
+      // 兩扇亮燈的窗(長邊外側一點點)
+      for (const sgn of [1, -1]) {
+        if (rnd() < 0.3) continue;
+        w.position.set(sgn * 0.505, 0.33, (rnd() - 0.5) * 0.5); w.rotation.set(0, Math.PI / 2, 0); w.scale.set(0.16, 0.2, 1); w.updateMatrix();
+        w.matrix.premultiply(o.matrix);
+        win.setMatrixAt(nw++, w.matrix);
+      }
+    }
+  }
+  houses.count = n; win.count = nw;
+  g.add(houses, win);
+  return g;
+}
+
 // 把幾何的頂點依方向加一點固定的隨機起伏,輪廓就不會是工整的幾何體。
 function roughen(geo, amt, seed) {
   const pos = geo.attributes.position; const v = new THREE.Vector3();
@@ -304,8 +456,8 @@ function makeFlora() {
     roughen(c, 0.45, ls += 7); layers.push(c);
   }
   const trunk = new THREE.CylinderGeometry(0.06, 0.09, 0.3, 5, 1, true).toNonIndexed(); trunk.translate(0, 0.15, 0); layers.push(trunk);
-  const pine = new THREE.InstancedMesh(mergeGeos(layers), new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }), 5000);
-  g.add(scatter(pine, 5000, (x, y, z, slope, rnd, col) => {
+  const pine = new THREE.InstancedMesh(mergeGeos(layers), new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }), 4600);
+  g.add(scatter(pine, 4600, (x, y, z, slope, rnd, col) => {
     if (y < WORLD.river + 25 || y > 1250 || slope > 0.62) return null;
     if (noise(x / 700, z / 700) < 0.32) return null; // 成片的林子,中間留空地
     const k = 0.7 + rnd() * 0.8;
@@ -319,7 +471,7 @@ function makeFlora() {
   g.add(scatter(leafy, 1200, (x, y, z, slope, rnd, col) => {
     if (y < WORLD.river + 12 || y > 420 || slope > 0.4) return null;
     const k = 0.7 + rnd() * 0.7;
-    col.setHSL(0.17 + rnd() * 0.08, 0.32, 0.18 + rnd() * 0.08);
+    col.setHSL(0.2 + rnd() * 0.07, 0.42, 0.1 + rnd() * 0.05);
     return { w: 11 * k, h: 12 * k, dy: -1 };
   }, 29));
 
@@ -440,6 +592,8 @@ export function createWorld(scene, renderer) {
   scene.add(makeTerrain());
   const riverMesh = makeRiver(); scene.add(riverMesh); const riverMat = riverMesh.material;
   scene.add(makeFlora());
+  scene.add(makeRoad());
+  scene.add(makeVillages());
   scene.add(makeClouds());
 
   return {
