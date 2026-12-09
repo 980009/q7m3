@@ -83,3 +83,12 @@ test('三架機型資料完整', () => {
   }
   assert.equal(Object.keys(AIRCRAFT).length, 3);
 });
+
+test('低空擊落加分只加在分數,不影響評等門檻', async () => {
+  const { scoreRun, LOW_BONUS } = await import('../js/logic.js');
+  const base = { kills: 10, bossKilled: true, hp: 50, maxHp: 100, seconds: 200, won: true };
+  const a = scoreRun(base);
+  const b = scoreRun({ ...base, lowKills: 6 });
+  assert.equal(b.score - a.score, 6 * LOW_BONUS);
+  assert.equal(b.rank, a.rank);
+});

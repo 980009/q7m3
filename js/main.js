@@ -7,7 +7,7 @@ import { Input } from './input.js?v=7';
 import { Sfx } from './audio.js?v=7';
 import { Hud, fmtTime } from './hud.js?v=7';
 import { Player, Enemy, Weapons } from './entities.js?v=7';
-import { AIRCRAFT, WAVES, pickLockTarget, stepLock, scoreRun } from './logic.js?v=7';
+import { AIRCRAFT, WAVES, pickLockTarget, stepLock, scoreRun, LOW_ALT, RADAR_ALT, LOW_BONUS } from './logic.js?v=7';
 
 const $ = (id) => document.getElementById(id);
 const DEBUG = new URLSearchParams(location.search).has('debug');
@@ -148,7 +148,7 @@ function startGame(id = settings.plane) {
   p.wingTips(tipA, tipB); G.ribbons[0].reset(tipA); G.ribbons[1].reset(tipB);
   camFwd.copy(p.fwd);
   camera.position.copy(p.pos).addScaledVector(p.fwd, -26).add(tmp.set(0, 6.5, 0));
-  Object.assign(G, { time: 0, kills: 0, bossKilled: false, wave: -1, waveActive: false, lock: { target: -1, time: 0, locked: false }, lockTarget: null, deathT: 0, endT: 0 });
+  Object.assign(G, { time: 0, kills: 0, lowKills: 0, bossKilled: false, wave: -1, waveActive: false, lock: { target: -1, time: 0, locked: false }, lockTarget: null, deathT: 0, endT: 0 });
   input.reset(); input.enabled = true;
   $('hud').classList.remove('hidden');
   setScreen(null);
@@ -195,6 +195,11 @@ const events = {
       sfx.boom(e.boss);
       G.kills++;
       if (e.boss) G.bossKilled = true;
+      const pl = G.player;
+      if (pl && pl.alive && pl.pos.y - terrainHeight(pl.pos.x, pl.pos.z) < LOW_ALT) {
+        G.lowKills++;
+        if (!e.boss) hud.banner(`低空擊落 +${LOW_BONUS}`, 1.1);
+      }
       e.remove(scene);
       if (e.boss) hud.banner('SU-35 擊落!', 2.5);
     }
@@ -230,13 +235,14 @@ function finish(won) {
   G.state = 'result';
   input.enabled = false;
   sfx.stopEngine();
-  const r = scoreRun({ kills: G.kills, bossKilled: G.bossKilled, hp: p.hp, maxHp: p.maxHp, seconds: G.time, won });
+  const r = scoreRun({ kills: G.kills, bossKilled: G.bossKilled, hp: p.hp, maxHp: p.maxHp, seconds: G.time, won, lowKills: G.lowKills });
   $('resultPlane').textContent = p.def.name;
   $('resultTitle').textContent = won ? '任務完成' : '遭到擊落';
   $('resultRank').textContent = r.rank;
   $('rKills').textContent = String(G.kills);
   $('rTime').textContent = fmtTime(G.time);
   $('rScore').textContent = String(r.score);
+  $('rLow').textContent = String(G.lowKills);
   document.querySelector('.panel.result').classList.toggle('lose', !won);
   $('hud').classList.add('hidden');
   hud.hideAll();
@@ -301,6 +307,7 @@ function updatePlay(dt) {
     hud.warn('missile');
     if (G.warnBeep <= 0) { sfx.warning(); G.warnBeep = 0.8; }
   } else if (p.alive && p.lowAlt) hud.warn('pull');
+  else if (p.alive && p.pos.y > RADAR_ALT) hud.warn('radar');
   else hud.warn(null);
 
   // 波次推進
@@ -463,6 +470,7 @@ if (DEBUG) {
     setInvincible(v = true) { if (G.player) G.player.invincible = v; },
     damagePlayer(n) { events.playerHit(n); },
     // 不靠畫面更新,直接快轉模擬 secs 秒(背景分頁也能測)
+    terrainHeight,
     sim(secs, dt = 1 / 60) { for (let t = 0; t < secs; t += dt) tick(dt); return G.state; },
     get state() { return G.state; },
     get fps() { return G.fps; },

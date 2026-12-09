@@ -11,6 +11,16 @@ const wrap = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI)
 const t1 = new V(); const t2 = new V(); const t3 = new V();
 
 export const ground = (x, z) => Math.max(0, terrainHeight(x, z));
+// 沿機頭方向往前看 secs 秒內最小的離地高度(撞山壁之前就知道)。
+export function clearanceAhead(pos, fwd, speed, secs = 2, steps = 4) {
+  let min = Infinity;
+  for (let i = 1; i <= steps; i++) {
+    const t = (secs * i) / steps;
+    const x = pos.x + fwd.x * speed * t; const z = pos.z + fwd.z * speed * t;
+    min = Math.min(min, pos.y + fwd.y * speed * t - ground(x, z));
+  }
+  return min;
+}
 
 export class Plane {
   constructor(scene, kind) {
@@ -91,9 +101,12 @@ export class Player extends Plane {
     const gy = ground(this.pos.x, this.pos.z);
     const agl = this.pos.y - gy;
     if (agl < 110) this.pitch = Math.max(this.pitch, ((110 - agl) / 110) * 0.6);
+    // 前方山壁:提早自動拉起,避免一路撞山
+    const ahead = clearanceAhead(this.pos, this.fwd, this.speed, 2.2);
+    if (ahead < 70) this.pitch = Math.max(this.pitch, Math.min(0.95, 0.25 + (70 - ahead) / 160));
     if (this.pos.y > 3600) this.pitch = Math.min(this.pitch, 0);
     this.pitch = clamp(this.pitch, -1.25, 1.25);
-    this.lowAlt = agl < 220 && this.pitch < 0.05;
+    this.lowAlt = (agl < 220 && this.pitch < 0.05) || ahead < 120;
     let crashed = false;
     if (agl < 6) { this.pos.y = gy + 70; this.pitch = 0.5; crashed = true; }
 
@@ -156,8 +169,9 @@ export class Enemy extends Plane {
     if (!player.alive) dir.copy(this.fwd).setY(0.1).normalize();
 
     const gy = ground(this.pos.x, this.pos.z);
-    if (this.pos.y - gy < 260) { dir.y = Math.max(dir.y, 0.4); dir.normalize(); }
-    if (this.pos.y > 3200) { dir.y = Math.min(dir.y, -0.2); dir.normalize(); }
+    const ahead = clearanceAhead(this.pos, this.fwd, this.speed, 2.5);
+    if (this.pos.y - gy < 200 || ahead < 160) { dir.y = Math.max(dir.y, ahead < 60 ? 0.75 : 0.45); dir.normalize(); }
+    if (this.pos.y > 1900) { dir.y = Math.min(dir.y, -0.2); dir.normalize(); }
 
     this.steerToward(dir, dt, this.turn, this.turn * 0.8);
     const want = this.baseSpeed * (this.evade > 0 ? 1.15 : 1);
@@ -187,6 +201,15 @@ export class Enemy extends Plane {
       }
     }
   }
+}
+
+// 兩點之間的連線是否被山擋住(取三個點檢查)。
+function terrainBlocks(a, b) {
+  for (const t of [0.25, 0.5, 0.75]) {
+    const x = a.x + (b.x - a.x) * t; const z = a.z + (b.z - a.z) * t;
+    if (a.y + (b.y - a.y) * t < ground(x, z) - 15) return true;
+  }
+  return false;
 }
 
 function segmentHits(a, b, c, r) {
@@ -246,7 +269,8 @@ export class Weapons {
       b.prev.copy(b.pos);
       b.pos.addScaledVector(b.vel, dt);
       b.life -= dt;
-      if (b.life <= 0 || b.pos.y < 0) { b.on = false; continue; }
+      if (b.life <= 0) { b.on = false; continue; }
+      if (b.pos.y < ground(b.pos.x, b.pos.z)) { b.on = false; this.fx.tracer.kill(b.pi); this.fx.hit(b.pos); continue; }
       if (b.team === 'p') {
         for (const e of enemies) {
           if (!e.alive || !segmentHits(b.prev, b.pos, e.pos, e.radius * 1.25)) continue;
@@ -271,6 +295,7 @@ export class Weapons {
         const want = t1.copy(tgt.pos).addScaledVector(tgt.vel, (dist / m.speed) * 0.5).sub(m.pos).normalize();
         const ang = m.dir.angleTo(want);
         if (ang > 1.6) m.lost = true;
+        else if (m.team === 'e' && terrainBlocks(m.pos, tgt.pos)) m.lost = true;
         else if (ang > 1e-4) {
           const step = Math.min(ang, turn * dt);
           const axis = t2.crossVectors(m.dir, want).normalize();

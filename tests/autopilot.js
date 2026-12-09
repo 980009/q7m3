@@ -17,6 +17,10 @@ async (id = 'f16v', maxSecs = 400) => {
       const ep = Math.asin(dy / bd) - p.pitch;
       if (ey > 0.03) keys.add('ArrowLeft'); else if (ey < -0.03) keys.add('ArrowRight');
       if (ep > 0.03) keys.add('ArrowUp'); else if (ep < -0.03) keys.add('ArrowDown');
+      // 和真人一樣會看前方地形:前面是山就先拉起
+      let clr = Infinity;
+      for (let k = 1; k <= 4; k++) { const tt = k * 0.6; const x = p.pos.x + p.fwd.x * p.speed * tt, z = p.pos.z + p.fwd.z * p.speed * tt; clr = Math.min(clr, p.pos.y + p.fwd.y * p.speed * tt - g.terrainHeight(x, z)); }
+      if (clr < 150) { keys.delete('ArrowDown'); keys.add('ArrowUp'); }
       if (Math.abs(ey) < 0.12 && Math.abs(ep) < 0.12 && bd < 1100) keys.add('Space');
       if (bd > 1500) keys.add('ShiftLeft');
       if (G.lock.locked) inp.missileQueued = true;

@@ -57,8 +57,8 @@ export class Hud {
   }
 
   warn(kind) {
-    const text = kind === 'missile' ? 'MISSILE 飛彈來襲' : kind === 'pull' ? 'PULL UP 拉高' : '';
-    const cls = kind === 'missile' ? 'warn show' : kind === 'pull' ? 'warn show caution' : 'warn';
+    const text = kind === 'missile' ? 'MISSILE 飛彈來襲' : kind === 'pull' ? 'PULL UP 拉高' : kind === 'radar' ? 'RADAR 雷達照射 · 降低高度' : '';
+    const cls = kind === 'missile' ? 'warn show' : kind ? 'warn show caution' : 'warn';
     if (this.last.warn !== cls + text) { this.last.warn = cls + text; this.el.warn.className = cls; this.el.warn.textContent = text; }
   }
 

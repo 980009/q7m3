@@ -67,14 +67,21 @@ export function stepLock(state, targetIndex, dt) {
 }
 
 // 分數 = 擊落分 + 剩餘血量 + 速度獎勵,評等依分數。
-export function scoreRun({ kills, bossKilled, hp, maxHp, seconds, won }) {
+// 低空(離地 LOW_ALT 公尺內)擊落另加分;飛到 RADAR_ALT 以上會被雷達照射(只警告,不扣血)。
+export const LOW_ALT = 300;
+export const RADAR_ALT = 1800;
+export const LOW_BONUS = 50;
+
+// 評等只看基本分,低空加分不影響門檻。
+export function scoreRun({ kills, bossKilled, hp, maxHp, seconds, won, lowKills = 0 }) {
   const killPts = kills * 100 + (bossKilled ? 500 : 0);
   const hpPts = won ? Math.round((hp / maxHp) * 300) : 0;
   const timePts = won ? Math.max(0, Math.round((240 - seconds) * 2)) : 0;
-  const score = killPts + hpPts + timePts;
+  const base = killPts + hpPts + timePts;
+  const score = base + lowKills * LOW_BONUS;
   let rank = 'C';
-  if (won && score >= 1900) rank = 'S';
-  else if (won && score >= 1700) rank = 'A';
+  if (won && base >= 1900) rank = 'S';
+  else if (won && base >= 1700) rank = 'A';
   else if (won) rank = 'B';
   return { score, rank };
 }
