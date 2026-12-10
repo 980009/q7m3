@@ -1,14 +1,14 @@
 // 進入點:狀態機(title → select → play ⇄ paused → result)、遊戲迴圈、鏡頭。
-import * as THREE from './three.min.js?v=10';
-import { createWorld, terrainHeight, pathX, SUN_DIR } from './world.js?v=10';
-import { Post } from './post.js?v=10';
-import { makePlane, setThrottle } from './models.js?v=10';
-import { FX, Ribbon } from './fx.js?v=10';
-import { Input } from './input.js?v=10';
-import { Sfx } from './audio.js?v=10';
-import { Hud, fmtTime } from './hud.js?v=10';
-import { Player, Enemy, Weapons } from './entities.js?v=10';
-import { AIRCRAFT, WAVES, pickLockTarget, stepLock, scoreRun, LOW_ALT, RADAR_ALT, LOW_BONUS, RESUPPLY, SPAWN_DIST } from './logic.js?v=10';
+import * as THREE from './three.min.js?v=11';
+import { createWorld, terrainHeight, pathX, SUN_DIR } from './world.js?v=11';
+import { Post } from './post.js?v=11';
+import { makePlane, setThrottle } from './models.js?v=11';
+import { FX, Ribbon } from './fx.js?v=11';
+import { Input } from './input.js?v=11';
+import { Sfx } from './audio.js?v=11';
+import { Hud, fmtTime } from './hud.js?v=11';
+import { Player, Enemy, Weapons } from './entities.js?v=11';
+import { AIRCRAFT, WAVES, pickLockTarget, stepLock, scoreRun, LOW_ALT, RADAR_ALT, LOW_BONUS, RESUPPLY, SPAWN_DIST } from './logic.js?v=11';
 
 const $ = (id) => document.getElementById(id);
 // 除錯介面只在本機開發時開放;正式網站加 ?debug 也不會啟用(避免外人開無敵、看內部狀態)

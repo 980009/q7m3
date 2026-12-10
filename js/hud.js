@@ -1,5 +1,5 @@
 // 戰機 HUD:準星、目標框、鎖定、畫面外箭頭、雷達、速度高度。用 2D canvas 疊在 3D 上。
-import * as THREE from './three.min.js?v=10';
+import * as THREE from './three.min.js?v=11';
 
 const GREEN = '#9dffb4';
 const RED = '#ff5a4f';
