@@ -1,14 +1,14 @@
 // 進入點:狀態機(title → select → play ⇄ paused → result)、遊戲迴圈、鏡頭。
-import * as THREE from './three.min.js?v=12';
-import { createWorld, terrainHeight, pathX, SUN_DIR } from './world.js?v=12';
-import { Post } from './post.js?v=12';
-import { makePlane, setThrottle } from './models.js?v=12';
-import { FX, Ribbon } from './fx.js?v=12';
-import { Input } from './input.js?v=12';
-import { Sfx } from './audio.js?v=12';
-import { Hud, fmtTime } from './hud.js?v=12';
-import { Player, Enemy, Weapons } from './entities.js?v=12';
-import { AIRCRAFT, WAVES, pickLockTarget, stepLock, scoreRun, LOW_ALT, RADAR_ALT, LOW_BONUS, RESUPPLY, SPAWN_DIST, FLARE_CD, flareResupply } from './logic.js?v=12';
+import * as THREE from './three.min.js?v=13';
+import { createWorld, terrainHeight, pathX, SUN_DIR } from './world.js?v=13';
+import { Post } from './post.js?v=13';
+import { makePlane, setThrottle } from './models.js?v=13';
+import { FX, Ribbon } from './fx.js?v=13';
+import { Input } from './input.js?v=13';
+import { Sfx } from './audio.js?v=13';
+import { Hud, fmtTime } from './hud.js?v=13';
+import { Player, Enemy, Weapons } from './entities.js?v=13';
+import { AIRCRAFT, WAVES, pickLockTarget, stepLock, scoreRun, LOW_ALT, RADAR_ALT, LOW_BONUS, RESUPPLY, SPAWN_DIST, FLARE_CD, flareResupply } from './logic.js?v=13';
 
 const $ = (id) => document.getElementById(id);
 // 除錯介面只在本機開發時開放;正式網站加 ?debug 也不會啟用(避免外人開無敵、看內部狀態)
@@ -95,6 +95,7 @@ const G = {
 const camFwd = new THREE.Vector3(0, 0, 1);
 const tipA = new THREE.Vector3(); const tipB = new THREE.Vector3();
 const tmp = new THREE.Vector3(); const tmp2 = new THREE.Vector3();
+const lookDir = new THREE.Vector3(); const lookSide = new THREE.Vector3();
 
 const after = (secs, fn) => G.timers.push({ t: secs, fn });
 
@@ -416,10 +417,14 @@ function updatePlay(dt) {
   // 警告
   const incoming = weapons.incoming();
   G.warnBeep -= dt;
+  let near = Infinity;
+  for (const m of incoming) near = Math.min(near, m.pos.distanceTo(p.pos));
+  hud.alarm(p.alive && !G.killcam && incoming.length ? (near < 600 ? 3 : near < 1500 ? 2 : 1) : 0);
   if (p.alive && incoming.length) {
     hud.warn('missile');
     if (G.warnBeep <= 0) { sfx.warning(); G.warnBeep = 0.8; }
-  } else if (p.alive && p.lowAlt) hud.warn('pull');
+  } else if (p.alive && p.outOfBounds) hud.warn('bounds');
+  else if (p.alive && p.lowAlt) hud.warn('pull');
   else if (p.alive && p.pos.y > RADAR_ALT) hud.warn('radar');
   else hud.warn(null);
 
@@ -487,9 +492,17 @@ function updateChaseCam(dt) {
     camFwd.lerp(p.fwd, 1 - Math.exp(-dt * 5)).normalize();
     const back = p.boosting ? 30 : 26;
     const upMix = tmp2.copy(WORLD_UP).lerp(p.up, 0.3).normalize();
-    camera.position.copy(p.pos).addScaledVector(camFwd, -back).addScaledVector(upMix, 6.5);
+    // 右半邊拖曳的自由視角:鏡頭繞著飛機轉;手放開就慢慢回到機尾
+    const lk = input.look;
+    if (input.lookId === null) { const k = Math.exp(-dt * 3.5); lk.x *= k; lk.y *= k; if (Math.abs(lk.x) + Math.abs(lk.y) < 1e-3) { lk.x = 0; lk.y = 0; } }
+    const free = Math.min(1, (Math.abs(lk.x) + Math.abs(lk.y)) / 0.5);
+    const dir = lookDir.copy(camFwd).applyAxisAngle(upMix, lk.x);
+    dir.applyAxisAngle(lookSide.crossVectors(dir, upMix).normalize(), -lk.y);
+    camera.position.copy(p.pos).addScaledVector(dir, -back).addScaledVector(upMix, 6.5);
+    const gyc = terrainHeight(camera.position.x, camera.position.z) + 8;
+    if (camera.position.y < gyc) camera.position.y = gyc;
     camera.up.copy(upMix);
-    camera.lookAt(tmp.copy(p.pos).addScaledVector(p.fwd, 30).addScaledVector(upMix, 2));
+    camera.lookAt(tmp.copy(p.pos).addScaledVector(p.fwd, 30 * (1 - free)).addScaledVector(upMix, 2));
   } else {
     camera.lookAt(p.pos);
   }
@@ -505,17 +518,17 @@ function updateChaseCam(dt) {
 // ---------- 自動降畫質 ----------
 function perfCheck(dt) {
   const pf = G.perf;
-  if (!pf || pf.checked >= 2) return;
+  if (!pf || pf.done) return;
   pf.t += dt; if (pf.t < 0) return; pf.frames++;
   if (pf.t < 3) return;
   const fps = pf.frames / pf.t;
   pf.t = 0; pf.frames = 0; pf.checked++;
-  // 太慢就逐級降畫質,每 3 秒檢查一次,最多降到不做後製、再降解析度
-  if (fps < 40) {
-    pf.checked = Math.min(pf.checked, 1);
+  // 太慢就逐級降畫質,每 3 秒檢查一次,最多降到不做後製、再降解析度。
+  // 開場頭兩次門檻 40;之後整場持續監看(貼地、靠山時整個畫面都是地形,手機最吃力),低於 34 再降一級。
+  if (fps < (pf.checked <= 2 ? 40 : 34)) {
     if (tier < 4) applyTier(tier + 1);
     else if (pixelRatio > 0.75) { pixelRatio = Math.max(0.75, pixelRatio - 0.5); renderer.setPixelRatio(pixelRatio); resize(); }
-    else pf.checked = 2;
+    else pf.done = true;
   }
 }
 

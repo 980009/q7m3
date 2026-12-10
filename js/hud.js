@@ -1,5 +1,5 @@
 // 戰機 HUD:準星、目標框、鎖定、畫面外箭頭、雷達、速度高度。用 2D canvas 疊在 3D 上。
-import * as THREE from './three.min.js?v=12';
+import * as THREE from './three.min.js?v=13';
 
 const GREEN = '#9dffb4';
 const RED = '#ff5a4f';
@@ -19,7 +19,7 @@ export class Hud {
     this.el = {
       wave: $('hudWave'), kills: $('hudKills'), time: $('hudTime'), msl: $('hudMsl'),
       hp: $('hpBar'), ab: $('abBar'), banner: $('banner'), warn: $('warn'), boss: $('bossCard'), btnMsl: $('btnMsl'),
-      flare: $('hudFlare'), btnFlare: $('btnFlare'),
+      flare: $('hudFlare'), btnFlare: $('btnFlare'), alarm: $('alarm'),
     };
     this.last = {};
     this.bannerT = 0; this.bossT = 0;
@@ -48,7 +48,7 @@ export class Hud {
 
   hideAll() {
     this.el.banner.classList.remove('show'); this.el.boss.classList.remove('show');
-    this.el.warn.className = 'warn'; this.bannerT = 0; this.bossT = 0; this.last = {};
+    this.el.warn.className = 'warn'; this.el.alarm.className = 'alarm'; this.bannerT = 0; this.bossT = 0; this.last = {};
     this.clear();
   }
 
@@ -58,7 +58,7 @@ export class Hud {
   }
 
   warn(kind) {
-    const text = kind === 'missile' ? 'MISSILE 飛彈來襲' : kind === 'pull' ? 'PULL UP 拉高' : kind === 'radar' ? 'RADAR 雷達照射 · 降低高度' : '';
+    const text = kind === 'missile' ? 'MISSILE 飛彈來襲' : kind === 'pull' ? 'PULL UP 拉高' : kind === 'radar' ? 'RADAR 雷達照射 · 降低高度' : kind === 'bounds' ? '即將離開戰區 · 返回河谷' : '';
     const cls = kind === 'missile' ? 'warn show' : kind ? 'warn show caution' : 'warn';
     if (this.last.warn !== cls + text) { this.last.warn = cls + text; this.el.warn.className = cls; this.el.warn.textContent = text; }
   }
@@ -223,6 +223,11 @@ export class Hud {
     if (this.last.hp !== hpKey) { this.last.hp = hpKey; e.hp.style.transform = `scaleX(${hp})`; e.hp.classList.toggle('low', hp < 0.3); }
     const abKey = Math.round(p.ab * 50);
     if (this.last.ab !== abKey) { this.last.ab = abKey; e.ab.style.transform = `scaleX(${p.ab})`; }
+  }
+
+  // 飛彈警報邊框:0 關閉;1 遠(>1500 公尺);2 中;3 近(<600 公尺)
+  alarm(level) {
+    if (this.last.alarm !== level) { this.last.alarm = level; this.el.alarm.className = level ? `alarm l${level}` : 'alarm'; }
   }
 
   // 熱焰按鈕:有飛彈來襲且還有存量時閃爍,用完時變暗

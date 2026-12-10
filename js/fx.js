@@ -1,5 +1,5 @@
 // 粒子(煙、火、曳光彈)與機翼尾跡。全部預先配置,遊戲中不新增物件。
-import * as THREE from './three.min.js?v=12';
+import * as THREE from './three.min.js?v=13';
 
 const PVS = `
 attribute float psize; attribute float palpha; attribute vec3 pcolor;

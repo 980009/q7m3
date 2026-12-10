@@ -156,7 +156,8 @@ canvas { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block
   .hud-status { bottom: calc(var(--sp-3) + var(--safe-b) + 196px); left: auto; right: var(--sp-4); transform: none; width: 160px; }
 }
 
-.stick { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border: 2px solid var(--hud-dim); border-radius: 50%; }
+.stick { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border: 2px solid var(--hud-dim); border-radius: 50%; opacity: 0.6; transition: opacity 0.2s; }
+.stick.active { opacity: 1; }
 .stick i { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: rgba(157, 255, 180, 0.35); }
 
 .banner { position: absolute; left: 0; right: 0; top: 26%; text-align: center; font-size: clamp(24px, 5vw, 40px); font-weight: 800; letter-spacing: 0.25em; opacity: 0; transition: opacity 0.4s; text-shadow: 0 0 12px rgba(0,0,0,.6); }
@@ -165,6 +166,17 @@ canvas { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block
 .warn.show { opacity: 1; animation: blink 0.5s steps(2) infinite; }
 .warn.caution { color: var(--warn); }
 @keyframes blink { 50% { opacity: 0.2; } }
+/* 飛彈來襲:畫面四周紅色漸層邊框,飛彈越近閃得越快越紅 */
+.alarm {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background: radial-gradient(ellipse 75% 70% at center, rgba(255, 30, 20, 0) 55%, rgba(255, 30, 20, 0.22) 78%, rgba(255, 16, 8, 0.62) 100%);
+  box-shadow: inset 0 0 0 3px rgba(255, 70, 50, 0.85), inset 0 0 40px rgba(255, 30, 20, 0.5);
+}
+.alarm.l1 { animation: alarm 0.9s ease-in-out infinite; --lo: 0.15; --hi: 0.6; }
+.alarm.l2 { animation: alarm 0.5s ease-in-out infinite; --lo: 0.3; --hi: 0.85; }
+.alarm.l3 { animation: alarm 0.26s ease-in-out infinite; --lo: 0.5; --hi: 1; }
+@keyframes alarm { 0%, 100% { opacity: var(--lo); } 50% { opacity: var(--hi); } }
+@media (prefers-reduced-motion: reduce) { .alarm.l1, .alarm.l2, .alarm.l3 { animation: none; opacity: 0.7; } }
 
 .boss-card {
   position: absolute; top: calc(124px + var(--safe-t)); left: calc(var(--sp-3) + var(--safe-l)); width: min(250px, 34vw);

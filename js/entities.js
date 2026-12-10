@@ -1,8 +1,8 @@
 // 玩家、敵機 AI、機砲與飛彈。
-import * as THREE from './three.min.js?v=12';
-import { makePlane, setThrottle, makeMissile } from './models.js?v=12';
-import { terrainHeight } from './world.js?v=12';
-import { AIRCRAFT, FLARES, flareFools, COBRA_TIME, cobraPitch } from './logic.js?v=12';
+import * as THREE from './three.min.js?v=13';
+import { makePlane, setThrottle, makeMissile } from './models.js?v=13';
+import { terrainHeight, pathX } from './world.js?v=13';
+import { AIRCRAFT, FLARES, flareFools, COBRA_TIME, cobraPitch } from './logic.js?v=13';
 
 const V = THREE.Vector3;
 const Z = new V(0, 0, 1);
@@ -94,26 +94,45 @@ export class Player extends Plane {
     const target = d.speed * (boost ? 1.6 : 1) * (1 - Math.max(0, this.pitch) * 0.15);
     this.speed += (target - this.speed) * Math.min(1, dt * 1.5);
 
-    this.yaw += -inp.x * 0.95 * d.turn * dt;
-    this.pitch += inp.y * 0.85 * d.turn * dt;
+    // 戰區邊界:離開高解析地形前就提示,越界越深自動轉回河谷(玩家輸入逐漸失效)
+    const over = Math.max(Math.abs(this.pos.x) - 3900, Math.abs(this.pos.z) - 11500);
+    this.outOfBounds = over > 0;
+    let ix = inp.x;
+    if (over > 0) {
+      const cz = clamp(this.pos.z, -9000, 9000);
+      const want = Math.atan2(pathX(cz) - this.pos.x, cz - this.pos.z);
+      const k = Math.min(1, over / 350);
+      ix = ix * (1 - k) - clamp(wrap(want - this.yaw) * 2, -1, 1) * k;
+    }
+    // 搖桿推越深轉越急:輕推和以前一樣細,推到底約 1.7 倍(急轉)
+    const sharpX = 1 + 0.7 * Math.abs(ix); const sharpY = 1 + 0.5 * Math.abs(inp.y);
+    this.yaw += -ix * sharpX * 0.95 * d.turn * dt;
+    this.pitch += inp.y * sharpY * 0.85 * d.turn * dt;
     if (Math.abs(inp.y) < 0.05) this.pitch -= this.pitch * Math.min(1, dt * 0.6);
 
     // 低空自動拉起、撞地受損、高度上限
     const gy = ground(this.pos.x, this.pos.z);
     const agl = this.pos.y - gy;
-    if (agl < 110) this.pitch = Math.max(this.pitch, ((110 - agl) / 110) * 0.6);
+    // 自動拉起改成平滑追上最低仰角,不在一格內把機頭翻上去(之前會像掉幀一樣跳一下)
+    let minPitch = agl < 110 ? ((110 - agl) / 110) * 0.6 : -Infinity;
     // 前方山壁:提早自動拉起,避免一路撞山
     const ahead = clearanceAhead(this.pos, this.fwd, this.speed, 2.2);
-    if (ahead < 70) this.pitch = Math.max(this.pitch, Math.min(0.95, 0.25 + (70 - ahead) / 160));
+    if (ahead < 70) minPitch = Math.max(minPitch, Math.min(0.95, 0.25 + (70 - ahead) / 160));
+    if (this.pitch < minPitch) this.pitch += (minPitch - this.pitch) * Math.min(1, dt * 7);
     if (this.pos.y > 3600) this.pitch = Math.min(this.pitch, 0);
     this.pitch = clamp(this.pitch, -1.25, 1.25);
     this.lowAlt = (agl < 220 && this.pitch < 0.05) || ahead < 120;
+    // 擦撞地面:不再瞬移 70 公尺,只把飛機推回地面上方、機頭彈起;1 秒內不重複扣血
     let crashed = false;
-    if (agl < 6) { this.pos.y = gy + 70; this.pitch = 0.5; crashed = true; }
+    this.crashCd = (this.crashCd || 0) - dt;
+    if (agl < 6) {
+      this.pos.y = gy + 6; this.pitch = Math.max(this.pitch, 0.55);
+      if (this.crashCd <= 0) { crashed = true; this.crashCd = 1; this.speed *= 0.85; }
+    }
 
-    const targetRoll = inp.x * 1.15;
+    const targetRoll = ix * (1.15 + 0.35 * Math.abs(ix));   // 急轉時壓坡度更深
     this.roll += (targetRoll - this.roll) * Math.min(1, dt * 5);
-    this.g = Math.abs(inp.x) + Math.abs(inp.y) * 0.6;
+    this.g = Math.abs(ix) * sharpX * 0.7 + Math.abs(inp.y) * 0.6;
     this.orient();
     this.integrate(dt);
     setThrottle(this.obj, boost ? 1 : 0.15, time);
