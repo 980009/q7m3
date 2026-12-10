@@ -1,5 +1,5 @@
 // 觸控搖桿(左半邊)、視角拖曳(右半邊)、按鈕、鍵盤。輸出 x(右正)、y(上正)、gun、boost、missile(單次)。
-import { joystick } from './logic.js?v=13';
+import { joystick } from './logic.js?v=14';
 
 export class Input {
   constructor(layer) {
@@ -102,7 +102,7 @@ export class Input {
       e.preventDefault();
       const lk = this.look;
       lk.x = Math.max(-2.9, Math.min(2.9, lk.x - (e.clientX - this.lookLast.x) * 0.009));
-      lk.y = Math.max(-0.5, Math.min(0.9, lk.y + (e.clientY - this.lookLast.y) * 0.007));
+      lk.y = Math.max(-1.1, Math.min(0.8, lk.y + (e.clientY - this.lookLast.y) * 0.007));   // 往上拖看上方,可以看得比較高
       this.lookLast = { x: e.clientX, y: e.clientY };
       return;
     }

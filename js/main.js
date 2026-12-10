@@ -1,14 +1,14 @@
 // 進入點:狀態機(title → select → play ⇄ paused → result)、遊戲迴圈、鏡頭。
-import * as THREE from './three.min.js?v=13';
-import { createWorld, terrainHeight, pathX, SUN_DIR } from './world.js?v=13';
-import { Post } from './post.js?v=13';
-import { makePlane, setThrottle } from './models.js?v=13';
-import { FX, Ribbon } from './fx.js?v=13';
-import { Input } from './input.js?v=13';
-import { Sfx } from './audio.js?v=13';
-import { Hud, fmtTime } from './hud.js?v=13';
-import { Player, Enemy, Weapons } from './entities.js?v=13';
-import { AIRCRAFT, WAVES, pickLockTarget, stepLock, scoreRun, LOW_ALT, RADAR_ALT, LOW_BONUS, RESUPPLY, SPAWN_DIST, FLARE_CD, flareResupply } from './logic.js?v=13';
+import * as THREE from './three.min.js?v=14';
+import { createWorld, terrainHeight, pathX, SUN_DIR } from './world.js?v=14';
+import { Post } from './post.js?v=14';
+import { makePlane, setThrottle } from './models.js?v=14';
+import { FX, Ribbon } from './fx.js?v=14';
+import { Input } from './input.js?v=14';
+import { Sfx } from './audio.js?v=14';
+import { Hud, fmtTime } from './hud.js?v=14';
+import { Player, Enemy, Weapons } from './entities.js?v=14';
+import { AIRCRAFT, WAVES, pickLockTarget, stepLock, scoreRun, LOW_ALT, RADAR_ALT, LOW_BONUS, RESUPPLY, SPAWN_DIST, FLARE_CD, flareResupply } from './logic.js?v=14';
 
 const $ = (id) => document.getElementById(id);
 // 除錯介面只在本機開發時開放;正式網站加 ?debug 也不會啟用(避免外人開無敵、看內部狀態)
@@ -502,7 +502,9 @@ function updateChaseCam(dt) {
     const gyc = terrainHeight(camera.position.x, camera.position.z) + 8;
     if (camera.position.y < gyc) camera.position.y = gyc;
     camera.up.copy(upMix);
-    camera.lookAt(tmp.copy(p.pos).addScaledVector(p.fwd, 30 * (1 - free)).addScaledVector(upMix, 2));
+    // 朝拖曳方向看出去(飛機留在畫面下方中間),用來找敵機;不拖曳時就是原本的追尾視角
+    const aim = lookSide.copy(p.fwd).lerp(dir, free).normalize();
+    camera.lookAt(tmp.copy(p.pos).addScaledVector(aim, 30).addScaledVector(upMix, 2));
   } else {
     camera.lookAt(p.pos);
   }
