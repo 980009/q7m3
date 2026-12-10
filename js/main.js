@@ -1,14 +1,14 @@
 // 進入點:狀態機(title → select → play ⇄ paused → result)、遊戲迴圈、鏡頭。
-import * as THREE from './three.min.js?v=11';
-import { createWorld, terrainHeight, pathX, SUN_DIR } from './world.js?v=11';
-import { Post } from './post.js?v=11';
-import { makePlane, setThrottle } from './models.js?v=11';
-import { FX, Ribbon } from './fx.js?v=11';
-import { Input } from './input.js?v=11';
-import { Sfx } from './audio.js?v=11';
-import { Hud, fmtTime } from './hud.js?v=11';
-import { Player, Enemy, Weapons } from './entities.js?v=11';
-import { AIRCRAFT, WAVES, pickLockTarget, stepLock, scoreRun, LOW_ALT, RADAR_ALT, LOW_BONUS, RESUPPLY, SPAWN_DIST } from './logic.js?v=11';
+import * as THREE from './three.min.js?v=12';
+import { createWorld, terrainHeight, pathX, SUN_DIR } from './world.js?v=12';
+import { Post } from './post.js?v=12';
+import { makePlane, setThrottle } from './models.js?v=12';
+import { FX, Ribbon } from './fx.js?v=12';
+import { Input } from './input.js?v=12';
+import { Sfx } from './audio.js?v=12';
+import { Hud, fmtTime } from './hud.js?v=12';
+import { Player, Enemy, Weapons } from './entities.js?v=12';
+import { AIRCRAFT, WAVES, pickLockTarget, stepLock, scoreRun, LOW_ALT, RADAR_ALT, LOW_BONUS, RESUPPLY, SPAWN_DIST, FLARE_CD, flareResupply } from './logic.js?v=12';
 
 const $ = (id) => document.getElementById(id);
 // 除錯介面只在本機開發時開放;正式網站加 ?debug 也不會啟用(避免外人開無敵、看內部狀態)
@@ -90,7 +90,7 @@ $('optSound').checked = settings.sound;
 const G = {
   state: 'loading', time: 0, kills: 0, bossKilled: false, wave: -1, waveActive: false,
   player: null, enemies: [], lock: { target: -1, time: 0, locked: false }, lockTarget: null,
-  timers: [], ribbons: [], show: null, showAngle: 0, fps: 60, endT: 0, lockBeep: 0, warnBeep: 0, deathT: 0,
+  timers: [], ribbons: [], wrecks: [], killcam: null, realDt: 1 / 60, show: null, showAngle: 0, fps: 60, endT: 0, lockBeep: 0, warnBeep: 0, deathT: 0,
 };
 const camFwd = new THREE.Vector3(0, 0, 1);
 const tipA = new THREE.Vector3(); const tipB = new THREE.Vector3();
@@ -172,9 +172,10 @@ function clearBattle() {
   if (G.player) G.player.remove(scene);
   for (const e of G.enemies) e.remove(scene);
   for (const r of G.ribbons) r.dispose(scene);
-  G.player = null; G.enemies = []; G.ribbons = []; G.timers = [];
+  for (const w of G.wrecks) scene.remove(w.obj);
+  G.player = null; G.enemies = []; G.ribbons = []; G.timers = []; G.wrecks = []; G.killcam = null;
   weapons.clear(); fx.clear(); hud.hideAll();
-  $('grade').classList.remove('bars');
+  $('grade').classList.remove('bars'); $('hud').classList.remove('cine');
 }
 
 function startGame(id = settings.plane) {
@@ -244,25 +245,75 @@ const events = {
         G.lowKills++;
         if (!e.boss) hud.banner(`低空擊落 +${LOW_BONUS}`, 1.1);
       }
-      e.remove(scene);
-      if (e.boss) hud.banner('SU-35 擊落!', 2.5);
+      addWreck(e);
+      if (e.boss) { hud.banner('SU-35 擊落!', 3); startKillcam(G.wrecks[G.wrecks.length - 1]); }
     }
   },
   playerHit(dmg) {
     const p = G.player;
-    if (!p.alive) return;
+    if (!p.alive || G.killcam) return;   // 擊落回放的慢動作期間不受傷
     p.damage(dmg); sfx.hurt();
     fx.shake = Math.max(fx.shake, dmg > 10 ? 0.8 : 0.25);
     if (p.hp <= 0) killPlayer();
   },
   flare(e) {
-    for (let i = 0; i < 8; i++) {
-      tmp.copy(e.fwd).multiplyScalar(-40).add(tmp2.set((Math.random() - 0.5) * 60, -20 - Math.random() * 30, (Math.random() - 0.5) * 60));
-      fx.fire.spawn(e.pos, tmp, { life: 1.6, s0: 10, s1: 4, a0: 1, color: [1, 0.9, 0.6], drag: 0.8 });
-    }
+    flareBurst(e);
     hud.banner('SU-35 釋放熱焰彈!', 1.5);
   },
 };
+
+// 熱焰彈的火光:往機尾兩側下方灑出一串亮點
+function flareBurst(pl, n = 8) {
+  for (let i = 0; i < n; i++) {
+    const side = i % 2 ? 1 : -1;
+    tmp.copy(pl.vel).multiplyScalar(0.6).addScaledVector(pl.fwd, -40).addScaledVector(pl.right, side * (20 + Math.random() * 35)).add(tmp2.set(0, -20 - Math.random() * 30, 0));
+    fx.fire.spawn(pl.pos, tmp, { life: 1.6, s0: 10, s1: 4, a0: 1, color: [1, 0.9, 0.6], drag: 0.8 });
+    fx.trailSmoke(tmp2.copy(pl.pos).addScaledVector(pl.fwd, -6), false);
+  }
+}
+
+// ---------- 殘骸與擊落回放 ----------
+// 被擊落的敵機不直接消失:冒煙翻滾往下掉,撞地再爆一次。
+function addWreck(e) {
+  for (const f of e.obj.userData.flames) f.visible = false;
+  G.wrecks.push({ obj: e.obj, pos: e.obj.position, vel: e.vel.clone().multiplyScalar(0.7), spin: (Math.random() < 0.5 ? -1 : 1) * (1.5 + Math.random()), t: 0, puff: 0, boss: e.boss });
+}
+
+function updateWrecks(dt) {
+  for (const w of G.wrecks) {
+    w.t += dt;
+    w.vel.y -= 28 * dt;
+    w.pos.addScaledVector(w.vel, dt);
+    w.obj.rotation.z += w.spin * dt;
+    w.obj.rotation.x += 0.35 * dt;
+    w.puff += dt;
+    while (w.puff > 0.03) {
+      w.puff -= 0.03;
+      fx.trailSmoke(w.pos, true);
+      fx.fire.spawn(w.pos, null, { life: 0.35, s0: w.boss ? 9 : 7, s1: 3, a0: 0.9, color: [1, 0.55, 0.15] });
+    }
+    const gy = terrainHeight(w.pos.x, w.pos.z);
+    if (w.pos.y < gy + 5 || w.t > 9) { fx.explode(w.pos, w.boss); scene.remove(w.obj); w.dead = true; }
+  }
+  G.wrecks = G.wrecks.filter((w) => !w.dead);
+}
+
+// 擊落 Boss:畫面放慢、上下黑邊、鏡頭繞著冒煙的殘骸轉一圈。
+const KILLCAM = { dur: 3.4, slow: 0.3 };
+function startKillcam(w) {
+  const p = G.player;
+  const a0 = Math.atan2(p.pos.x - w.pos.x, p.pos.z - w.pos.z);
+  G.killcam = { t: 0, w, a0, at: w.pos.clone() };
+  $('hud').classList.add('cine'); $('grade').classList.add('bars');
+  input.reset(); input.enabled = false;
+}
+
+function endKillcam() {
+  G.killcam = null;
+  $('hud').classList.remove('cine'); $('grade').classList.remove('bars');
+  const p = G.player;
+  if (p && p.alive && G.state === 'play') { input.enabled = true; camFwd.copy(p.fwd); }
+}
 
 function killPlayer() {
   const p = G.player;
@@ -300,6 +351,7 @@ function updatePlay(dt) {
   const p = G.player;
   G.time += dt;
   const inp = input.sample(dt);
+  if (G.killcam) Object.assign(inp, { x: 0, y: 0, gun: false, boost: false, missile: false, flare: false });
 
   if (p.alive) {
     if (p.update(dt, inp, G.time)) { events.playerHit(30); hud.banner('撞擊地面!', 1.2); }
@@ -337,10 +389,27 @@ function updatePlay(dt) {
         p.missiles--; p.mslCd = 0.45;
       } else if (p.missiles <= 0) hud.banner('飛彈用完了 · 清除這一波可補 4 枚', 1.6);
     }
+    // 熱焰彈
+    if (inp.flare) {
+      if (p.flares > 0 && p.flareCd <= 0) {
+        p.flares--; p.flareCd = FLARE_CD;
+        flareBurst(p, 10); sfx.flare();
+        const fooled = weapons.deployFlares(p);
+        if (fooled) hud.banner(fooled > 1 ? `甩掉 ${fooled} 枚飛彈!` : '甩掉飛彈!', 1.4);
+      } else if (p.flares <= 0) hud.banner('熱焰彈用完了 · 清除這一波可補 1 發', 1.6);
+    }
     sfx.setEngine(1, p.boosting);
   }
 
-  for (const e of G.enemies) if (e.alive) e.think(dt, p, weapons, G.time);
+  for (const e of G.enemies) {
+    if (!e.alive) continue;
+    e.think(dt, p, weapons, G.time);
+    if (e.justCobra) {
+      hud.banner(e.justCobra.fooled ? 'SU-35 眼鏡蛇機動 · 甩開飛彈!' : 'SU-35 眼鏡蛇機動!', 1.8);
+      e.justCobra = null;
+    }
+  }
+  updateWrecks(dt);
   weapons.update(dt, p, G.enemies, events);
   G.enemies = G.enemies.filter((e) => e.alive);
 
@@ -358,13 +427,17 @@ function updatePlay(dt) {
   if (G.waveActive && G.enemies.length === 0 && p.alive) {
     G.waveActive = false;
     if (G.wave >= WAVES.length - 1) {
-      hud.banner('任務完成', 2.5);
-      after(2.5, () => finish(true));
+      // 有擊落回放時,等回放播完再顯示任務完成
+      const wait = G.killcam ? KILLCAM.dur - G.killcam.t + 0.4 : 0;
+      after(wait, () => hud.banner('任務完成', 2.5));
+      after(wait + 2.5, () => finish(true));
     } else {
       const got = Math.min(p.def.missiles, p.missiles + RESUPPLY) - p.missiles;
       p.missiles += got;
       p.hp = Math.min(p.maxHp, p.hp + 30);
-      hud.banner(`${WAVES[G.wave].label} 清除 · 補給:飛彈 +${got}、機體 +30`, 3);
+      const gotF = flareResupply(p.flares) - p.flares;
+      p.flares += gotF;
+      hud.banner(`${WAVES[G.wave].label} 清除 · 補給:飛彈 +${got}${gotF ? `、熱焰 +${gotF}` : ''}、機體 +30`, 3);
       after(5, () => nextWave());
     }
   }
@@ -386,12 +459,30 @@ function updatePlay(dt) {
   const agl = p.pos.y - terrainHeight(p.pos.x, p.pos.z);
   const speedK = p.alive ? Math.min(1, Math.max(0, (420 - agl) / 320) * 0.8 + (p.boosting ? 0.45 : 0)) : 0;
   if (p.alive && agl < 160) fx.shake = Math.max(fx.shake, 0.12 * (1 - agl / 160) + 0.05);
-  hud.draw({ player: p, enemies: G.enemies, cam: camera, lock: G.lock, lockTarget: G.lockTarget, incoming, state: G.state, dt, speedK });
+  hud.flareState(p.alive && incoming.length > 0 && p.flares > 0, p.flares <= 0);
+  if (G.killcam) hud.clear();
+  else hud.draw({ player: p, enemies: G.enemies, cam: camera, lock: G.lock, lockTarget: G.lockTarget, incoming, state: G.state, dt, speedK });
 }
 
 
 function updateChaseCam(dt) {
   const p = G.player;
+  const kc = G.killcam;
+  if (kc) {
+    // 鏡頭用真實時間繞行(畫面本身是慢動作);殘骸墜地後就盯著最後的位置
+    kc.t += G.realDt;
+    if (G.wrecks.includes(kc.w)) kc.at.copy(kc.w.pos);
+    const a = kc.a0 + 0.35 + kc.t * 0.55;
+    const r = 115 - kc.t * 16;      // 從火球外面開始,慢慢靠近殘骸
+    camera.position.set(kc.at.x + Math.sin(a) * r, kc.at.y + 16 + kc.t * 3, kc.at.z + Math.cos(a) * r);
+    const gy = terrainHeight(camera.position.x, camera.position.z) + 25;
+    if (camera.position.y < gy) camera.position.y = gy;
+    camera.up.copy(WORLD_UP);
+    camera.lookAt(kc.at);
+    if (Math.abs(camera.fov - 55) > 0.05) { camera.fov += (55 - camera.fov) * Math.min(1, G.realDt * 4); camera.updateProjectionMatrix(); }
+    if (kc.t >= KILLCAM.dur) endKillcam();
+    return;
+  }
   if (p.alive) {
     camFwd.lerp(p.fwd, 1 - Math.exp(-dt * 5)).normalize();
     const back = p.boosting ? 30 : 26;
@@ -467,9 +558,12 @@ function tick(dt) {
   }
 
   if (G.state === 'title' || G.state === 'select') { G.time += dt; updateShowcase(dt); }
-  else if (G.state === 'play') { updatePlay(dt); perfCheck(dt); }
+  // 擊落回放時遊戲世界放慢(計時器、鏡頭仍用真實時間)
+  G.realDt = dt;
+  const simDt = G.state === 'play' && G.killcam ? dt * KILLCAM.slow : dt;
+  if (G.state === 'play') { updatePlay(simDt); perfCheck(dt); }
 
-  if (G.state !== 'paused') { fx.update(dt); hud.tick(dt); }
+  if (G.state !== 'paused') { fx.update(simDt); hud.tick(dt); }
   const ph = tier < 4 ? post.h : renderer.domElement.height;
   fx.setScale(ph / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)));
 }
@@ -494,7 +588,7 @@ function pause() {
 }
 function resume() {
   if (G.state !== 'paused') return;
-  G.state = 'play'; input.enabled = true; input.reset(); setScreen(null);
+  G.state = 'play'; input.enabled = !G.killcam; input.reset(); setScreen(null);
   lastT = performance.now();
 }
 function toSelect() {
@@ -532,7 +626,7 @@ requestAnimationFrame(frame);
 // ---------- 除錯介面(?debug) ----------
 if (DEBUG) {
   window.__game = {
-    G, camera, renderer, settings, input, scene,
+    G, camera, renderer, settings, input, scene, weapons, events,
     render() { renderScene(); },
     setTier(t) { applyTier(t); },
     get tier() { return tier; },

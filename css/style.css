@@ -136,7 +136,7 @@ canvas { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block
 .bar.ab i { background: var(--accent); }
 .bar i.low { background: var(--danger); }
 
-.controls { position: absolute; right: calc(var(--sp-4) + var(--safe-r)); bottom: calc(var(--sp-4) + var(--safe-b)); width: 210px; height: 170px; }
+.controls { position: absolute; right: calc(var(--sp-4) + var(--safe-r)); bottom: calc(var(--sp-4) + var(--safe-b)); width: 210px; height: 196px; }
 .ctrl {
   position: absolute; border-radius: 50%; border: 2px solid var(--hud-dim); background: rgba(4, 14, 10, 0.4);
   color: var(--hud); font: 700 14px var(--font); touch-action: none; cursor: pointer;
@@ -146,9 +146,14 @@ canvas { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block
 .ctrl.msl { width: 72px; height: 72px; right: 100px; bottom: 54px; }
 .ctrl.msl.ready { border-color: var(--danger); color: #ffd0cc; }
 .ctrl.boost { width: 64px; height: 64px; right: 14px; bottom: 104px; }
+.ctrl.flare { width: 58px; height: 58px; right: 96px; bottom: 136px; font-size: 13px; }
+.ctrl.flare.ready { border-color: var(--accent); color: #ffe2b8; animation: blink 0.5s steps(2) infinite; }
+.ctrl.flare.empty { opacity: 0.35; }
+/* 擊落回放:只留橫幅,其他 HUD 先藏起來 */
+#hud.cine > :not(#banner) { visibility: hidden; }
 @media (max-aspect-ratio: 1/1) {
   .controls { transform: scale(0.85); transform-origin: right bottom; }
-  .hud-status { bottom: calc(var(--sp-3) + var(--safe-b) + 170px); left: auto; right: var(--sp-4); transform: none; width: 160px; }
+  .hud-status { bottom: calc(var(--sp-3) + var(--safe-b) + 196px); left: auto; right: var(--sp-4); transform: none; width: 160px; }
 }
 
 .stick { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border: 2px solid var(--hud-dim); border-radius: 50%; }

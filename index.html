@@ -11,7 +11,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <title>臺海空戰</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%230a1520%22/%3E%3Cpath d=%22M16 4l3 10 9 4-9 2-1 6 3 2h-10l3-2-1-6-9-2 9-4z%22 fill=%22%239dffb4%22/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=11">
+  <link rel="stylesheet" href="css/style.css?v=12">
 </head>
 <body>
   <canvas id="scene" aria-hidden="true"></canvas>
@@ -36,13 +36,13 @@
       <p class="callsign">CENTRAL RANGE · LOW-LEVEL INTERCEPT</p>
       <p class="sub">駕駛中華民國空軍戰機，攔截三波來犯敵機，最後一波是 SU-35。</p>
       <ul class="rules">
-        <li>在畫面空白處按住拖曳來轉向，右下是機砲、飛彈、加力。</li>
+        <li>在畫面空白處按住拖曳來轉向，右下是機砲、飛彈、加力、熱焰。</li>
         <li>把敵機放進準星圈約 1 秒，聽到鎖定聲再按飛彈。</li>
-        <li>飛彈有限，每清除一波補 4 枚（不超過起始數量），機體也回復 30。</li>
+        <li>飛彈警報響起就按熱焰甩掉來襲飛彈（3 發）；每清除一波補飛彈 4 枚、熱焰 1 發，機體回復 30。</li>
         <li>貼著河谷低飛：300 公尺內擊落加分，山脊能擋住飛彈；飛太高會被雷達照射。</li>
       </ul>
       <button id="btnStart" class="btn primary">出擊</button>
-      <p class="tip">橫放手機體驗較好 · 全程約 3 分鐘 · 版本 11</p>
+      <p class="tip">橫放手機體驗較好 · 全程約 3 分鐘 · 版本 12</p>
     </div>
   </section>
 
@@ -70,9 +70,10 @@
     <div class="hud-status">
       <div class="bar-row"><span class="k">機體</span><div class="bar"><i id="hpBar"></i></div></div>
       <div class="bar-row"><span class="k">加力</span><div class="bar ab"><i id="abBar"></i></div></div>
-      <div class="bar-row"><span class="k">飛彈</span><span id="hudMsl" class="mono">8</span></div>
+      <div class="bar-row"><span class="k">飛彈</span><span class="mono"><span id="hudMsl">8</span> <span class="k">熱焰</span> <span id="hudFlare">3</span></span></div>
     </div>
     <div id="controls" class="controls">
+      <button id="btnFlare" class="ctrl flare" aria-label="釋放熱焰彈">熱焰</button>
       <button id="btnBoost" class="ctrl boost" aria-label="加力">加力</button>
       <button id="btnMsl" class="ctrl msl" aria-label="發射飛彈">飛彈</button>
       <button id="btnGun" class="ctrl gun" aria-label="機砲">機砲</button>
@@ -86,7 +87,8 @@
       <ul>
         <li>俄羅斯蘇愷航空集團設計，4++ 世代多用途戰機</li>
         <li>高機動、雷達強、航程遠，主打空中優勢</li>
-        <li>這架會發射追蹤飛彈：聽到警報就急轉閃避</li>
+        <li>會發射追蹤飛彈：聽到警報就放熱焰或急轉</li>
+        <li>被咬住尾巴時會做「眼鏡蛇機動」急減速，小心衝過頭</li>
       </ul>
     </aside>
   </div>
@@ -125,6 +127,6 @@
 
   <div id="rotateHint" class="toast" role="status">橫放手機視野更大</div>
 
-  <script type="module" src="js/main.js?v=11"></script>
+  <script type="module" src="js/main.js?v=12"></script>
 </body>
 </html>

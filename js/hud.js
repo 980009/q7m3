@@ -1,5 +1,5 @@
 // 戰機 HUD:準星、目標框、鎖定、畫面外箭頭、雷達、速度高度。用 2D canvas 疊在 3D 上。
-import * as THREE from './three.min.js?v=11';
+import * as THREE from './three.min.js?v=12';
 
 const GREEN = '#9dffb4';
 const RED = '#ff5a4f';
@@ -19,6 +19,7 @@ export class Hud {
     this.el = {
       wave: $('hudWave'), kills: $('hudKills'), time: $('hudTime'), msl: $('hudMsl'),
       hp: $('hpBar'), ab: $('abBar'), banner: $('banner'), warn: $('warn'), boss: $('bossCard'), btnMsl: $('btnMsl'),
+      flare: $('hudFlare'), btnFlare: $('btnFlare'),
     };
     this.last = {};
     this.bannerT = 0; this.bossT = 0;
@@ -216,11 +217,18 @@ export class Hud {
     this.setText('kills', e.kills, String(kills));
     this.setText('time', e.time, fmtTime(time));
     this.setText('msl', e.msl, String(p.missiles));
+    this.setText('flare', e.flare, String(p.flares));
     const hp = p.hp / p.maxHp;
     const hpKey = Math.round(hp * 100);
     if (this.last.hp !== hpKey) { this.last.hp = hpKey; e.hp.style.transform = `scaleX(${hp})`; e.hp.classList.toggle('low', hp < 0.3); }
     const abKey = Math.round(p.ab * 50);
     if (this.last.ab !== abKey) { this.last.ab = abKey; e.ab.style.transform = `scaleX(${p.ab})`; }
+  }
+
+  // 熱焰按鈕:有飛彈來襲且還有存量時閃爍,用完時變暗
+  flareState(ready, empty) {
+    const k = `${ready}${empty}`;
+    if (this.last.fs !== k) { this.last.fs = k; this.el.btnFlare.classList.toggle('ready', ready); this.el.btnFlare.classList.toggle('empty', empty); }
   }
 
   missileReady(v2) { if (this.last.mr !== v2) { this.last.mr = v2; this.el.btnMsl.classList.toggle('ready', v2); } }

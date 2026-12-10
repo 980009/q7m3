@@ -1,8 +1,8 @@
 // 玩家、敵機 AI、機砲與飛彈。
-import * as THREE from './three.min.js?v=11';
-import { makePlane, setThrottle, makeMissile } from './models.js?v=11';
-import { terrainHeight } from './world.js?v=11';
-import { AIRCRAFT } from './logic.js?v=11';
+import * as THREE from './three.min.js?v=12';
+import { makePlane, setThrottle, makeMissile } from './models.js?v=12';
+import { terrainHeight } from './world.js?v=12';
+import { AIRCRAFT, FLARES, flareFools, COBRA_TIME, cobraPitch } from './logic.js?v=12';
 
 const V = THREE.Vector3;
 const Z = new V(0, 0, 1);
@@ -83,6 +83,7 @@ export class Player extends Plane {
     this.ab = 1; this.boosting = false;
     this.gunCd = 0; this.mslCd = 0; this.gunSide = 1;
     this.invincible = false; this.hurt = 0; this.lowAlt = false; this.g = 0;
+    this.flares = FLARES; this.flareCd = 0;
   }
 
   update(dt, inp, time) {
@@ -116,7 +117,7 @@ export class Player extends Plane {
     this.orient();
     this.integrate(dt);
     setThrottle(this.obj, boost ? 1 : 0.15, time);
-    this.gunCd -= dt; this.mslCd -= dt;
+    this.gunCd -= dt; this.mslCd -= dt; this.flareCd -= dt;
     this.hurt = Math.max(0, this.hurt - dt);
     return crashed;
   }
@@ -142,6 +143,34 @@ export class Enemy extends Plane {
     this.gunCd = 3 + Math.random() * 2; this.burst = 0; this.shotAcc = 0;
     this.mslCd = 12; this.flares = boss ? 2 : 0;
     this.evade = 0; this.evadeDir = new V();
+    // 眼鏡蛇機動(只有 Boss 會):cobra 是剩餘秒數,justCobra 讓主程式顯示提示
+    this.cobra = 0; this.cobraCd = 8; this.justCobra = null;
+  }
+
+  // 被咬住尾巴或飛彈逼近時:機頭猛仰、速度驟降,讓追在後面的玩家衝過頭。
+  // 飛行中鎖定它的玩家飛彈有一半機率因目標速度驟變而失去追蹤。
+  startCobra(weapons) {
+    this.cobra = COBRA_TIME; this.cobraCd = 15 + Math.random() * 5;
+    this.evade = 0; this.pitch *= 0.3;
+    let fooled = 0;
+    for (const m of weapons.missiles) {
+      if (m.on && m.team === 'p' && m.target === this && !m.lost && m.pos.distanceTo(this.pos) < 900 && Math.random() < 0.5) { m.lost = true; fooled++; }
+    }
+    this.justCobra = { fooled };
+  }
+
+  cobraStep(dt, time) {
+    this.cobra -= dt;
+    const k = 1 - Math.max(0, this.cobra) / COBRA_TIME;
+    const slow = k < 0.6;
+    this.speed += ((slow ? 45 : this.baseSpeed) - this.speed) * Math.min(1, dt * (slow ? 1.8 : 0.7));
+    this.roll -= this.roll * Math.min(1, dt * 6);
+    this.orient();                                   // 飛行方向(fwd)維持原本的航向
+    this.obj.rotation.x = -(this.pitch + cobraPitch(k)); // 只有機身仰起來
+    this.integrate(dt);
+    const gy = ground(this.pos.x, this.pos.z);
+    if (this.pos.y - gy < 20) this.pos.y = gy + 20;
+    setThrottle(this.obj, 1, time);
   }
 
   startEvade() {
@@ -155,12 +184,21 @@ export class Enemy extends Plane {
     to.divideScalar(dist);
     const aspect = this.fwd.dot(to);
     const dir = t2;
+    const onTail = player.fwd.dot(t3.subVectors(this.pos, player.pos).normalize()) > 0.94 && dist < 900;
+
+    if (this.boss) {
+      this.cobraCd -= dt;
+      if (this.cobra > 0) { this.cobraStep(dt, time); return; }
+      if (this.cobraCd <= 0 && player.alive) {
+        const threat = weapons.missiles.some((m) => m.on && m.team === 'p' && m.target === this && !m.lost && m.pos.distanceTo(this.pos) < 700);
+        if ((onTail && dist < 800) || threat) { this.startCobra(weapons); this.cobraStep(dt, time); return; }
+      }
+    }
 
     if (this.evade > 0) {
       this.evade -= dt;
       dir.copy(this.evadeDir);
     } else {
-      const onTail = player.fwd.dot(t3.subVectors(this.pos, player.pos).normalize()) > 0.94 && dist < 900;
       if (dist < 230 && aspect > 0.2) this.startEvade();
       else if (onTail && Math.random() < dt * 0.6 * this.skill) this.startEvade();
       const lead = Math.min(dist / 600, 2) * 0.6;
@@ -261,6 +299,18 @@ export class Weapons {
   }
 
   incoming() { return this.missiles.filter((m) => m.on && m.team === 'e' && !m.lost); }
+
+  // 玩家釋放熱焰彈:射程內追蹤玩家的敵方飛彈依機率被騙走,回傳騙走幾枚。
+  deployFlares(player) {
+    let n = 0;
+    for (const m of this.missiles) {
+      if (m.on && m.team === 'e' && !m.lost && m.target === player && flareFools(m.pos.distanceTo(player.pos), Math.random())) {
+        m.lost = true; n++;
+        m.dir.y -= 0.25; m.dir.normalize();          // 轉向往下墜的熱焰彈
+      }
+    }
+    return n;
+  }
 
   // ev: { enemyHit(e, dmg, missile), playerHit(dmg), flare(e) }
   update(dt, player, enemies, ev) {

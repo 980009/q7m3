@@ -92,3 +92,24 @@ test('低空擊落加分只加在分數,不影響評等門檻', async () => {
   assert.equal(b.score - a.score, 6 * LOW_BONUS);
   assert.equal(b.rank, a.rank);
 });
+
+test('熱焰彈:射程內依機率騙走飛彈,射程外無效', async () => {
+  const { flareFools, FLARE_RANGE, FLARE_CHANCE } = await import('../js/logic.js');
+  assert.equal(flareFools(500, 0), true);
+  assert.equal(flareFools(500, FLARE_CHANCE + 0.01), false);
+  assert.equal(flareFools(FLARE_RANGE + 1, 0), false);
+});
+
+test('熱焰彈補給:每波補 1 發,不超過起始數量', async () => {
+  const { flareResupply, FLARES } = await import('../js/logic.js');
+  assert.equal(flareResupply(0), 1);
+  assert.equal(flareResupply(FLARES), FLARES);
+});
+
+test('眼鏡蛇機動:開始與結束機頭水平,中段仰到約 100 度以上', async () => {
+  const { cobraPitch } = await import('../js/logic.js');
+  assert.ok(Math.abs(cobraPitch(0)) < 1e-6);
+  assert.ok(Math.abs(cobraPitch(1)) < 1e-6);
+  const peak = Math.max(...Array.from({ length: 101 }, (_, i) => cobraPitch(i / 100)));
+  assert.ok(peak > 1.75 && peak < 2.0, `peak ${peak}`);
+});

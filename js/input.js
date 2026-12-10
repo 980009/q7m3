@@ -1,10 +1,10 @@
 // 觸控浮動搖桿、按鈕、鍵盤。輸出 x(右正)、y(上正)、gun、boost、missile(單次)。
-import { joystick } from './logic.js?v=11';
+import { joystick } from './logic.js?v=12';
 
 export class Input {
   constructor(layer) {
     this.x = 0; this.y = 0;
-    this.gun = false; this.boost = false; this.missileQueued = false;
+    this.gun = false; this.boost = false; this.missileQueued = false; this.flareQueued = false;
     this.invert = false;
     this.enabled = false;
     this.stickId = null; this.stickOrigin = { x: 0, y: 0 }; this.stickVal = { x: 0, y: 0 };
@@ -24,10 +24,15 @@ export class Input {
     msl.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.missileQueued = true; msl.classList.add('active'); });
     msl.addEventListener('pointerup', () => msl.classList.remove('active'));
     msl.addEventListener('pointercancel', () => msl.classList.remove('active'));
+    const flr = document.getElementById('btnFlare');
+    flr.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.flareQueued = true; flr.classList.add('active'); });
+    flr.addEventListener('pointerup', () => flr.classList.remove('active'));
+    flr.addEventListener('pointercancel', () => flr.classList.remove('active'));
 
     window.addEventListener('keydown', (e) => {
       this.keys.add(e.code);
       if (e.code === 'KeyF' && !e.repeat) this.missileQueued = true;
+      if (e.code === 'KeyE' && !e.repeat) this.flareQueued = true;
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -77,9 +82,9 @@ export class Input {
   }
 
   reset() {
-    this.gun = false; this.boost = false; this.missileQueued = false;
+    this.gun = false; this.boost = false; this.missileQueued = false; this.flareQueued = false;
     this.stickId = null; this.stickVal = { x: 0, y: 0 }; this.stickEl.classList.add('hidden');
-    for (const id of ['btnGun', 'btnBoost', 'btnMsl']) document.getElementById(id).classList.remove('active');
+    for (const id of ['btnGun', 'btnBoost', 'btnMsl', 'btnFlare']) document.getElementById(id).classList.remove('active');
   }
 
   sample(dt = 1 / 60) {
@@ -95,6 +100,8 @@ export class Input {
     const boost = this.boost || k.has('ShiftLeft') || k.has('ShiftRight');
     const missile = this.missileQueued;
     this.missileQueued = false;
-    return { x, y, gun, boost, missile };
+    const flare = this.flareQueued;
+    this.flareQueued = false;
+    return { x, y, gun, boost, missile, flare };
   }
 }

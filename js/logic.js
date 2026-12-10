@@ -96,3 +96,24 @@ export function joystick(dx, dy, radius = 70, dead = 0.08) {
   if (k < dead) return { x: 0, y: 0 };
   return { x: (dx / m) * k, y: (dy / m) * k };
 }
+
+// 熱焰彈:開場 FLARES 發,每清除一波補 1 發(不超過起始數量)。
+// 釋放時,FLARE_RANGE 內追蹤玩家的敵方飛彈各有 FLARE_CHANCE 機率被騙走。
+export const FLARES = 3;
+export const FLARE_RANGE = 1800;
+export const FLARE_CHANCE = 0.85;
+export const FLARE_CD = 1.2;    // 兩次釋放的最短間隔(秒)
+export const flareFools = (dist, roll) => dist <= FLARE_RANGE && roll < FLARE_CHANCE;
+export const flareResupply = (n) => Math.min(FLARES, n + 1);
+
+// 眼鏡蛇機動(普加喬夫眼鏡蛇):機頭在約一秒內仰到 100 度以上、速度驟降,再放平機頭。
+// 飛行方向不變,只有機身姿態變化;k 是 0~1 的進度,回傳要額外加上的仰角(弧度)。
+export const COBRA_TIME = 2.6;
+export const COBRA_PEAK = 1.88;
+export function cobraPitch(k) {
+  if (k <= 0 || k >= 1) return 0;
+  const ease = (t) => t * t * (3 - 2 * t);
+  if (k < 0.32) return COBRA_PEAK * ease(k / 0.32);
+  if (k < 0.52) return COBRA_PEAK;
+  return COBRA_PEAK * (1 - ease((k - 0.52) / 0.48));
+}

@@ -58,6 +58,9 @@ export class Sfx {
     this.noise(big ? 2.2 : 1.3, big ? 500 : 700, big ? 1 : 0.8, 'lowpass', 0.7);
   }
 
+  // 熱焰彈:連續幾聲短促的爆裂聲
+  flare() { for (let i = 0; i < 4; i++) setTimeout(() => this.noise(0.09, 2600 + i * 300, 0.32, 'highpass'), i * 80); }
+
   hurt() { this.noise(0.15, 1500, 0.4, 'highpass'); }
 
   lockTone(locked) { this.tone(locked ? 1320 : 880, locked ? 0.09 : 0.05, 0.08); }
